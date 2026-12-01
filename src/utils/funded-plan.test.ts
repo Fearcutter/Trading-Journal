@@ -42,3 +42,29 @@ describe("the plan's next trade", () => {
     expect(next(account('A', { stage: 'eval' }), []).risk).toBe(1000);
   });
 });
+
+describe('forecast from today', () => {
+  it('an account a winning day from the payout goal is far likelier to get there than a fresh one', async () => {
+    const { forecastAccount } = await import('./funded-forecast');
+    const fresh = account('F');
+    const close = account('F', { opening: { balance: 53500, floor: 51500 } });
+    const odds = fresh.plan!.odds;
+    const a = forecastAccount(fresh, trackAccount(fresh, [], new Set())!, odds, 3000)!;
+    const b = forecastAccount(close, trackAccount(close, [], new Set())!, odds, 3000)!;
+    expect(b.success.p).toBeGreaterThan(a.success.p);
+    expect(a.success.p + a.failure.p + a.unfinished).toBeCloseTo(1, 9);
+  });
+
+  it('a fresh start state gives the same results as no start state', async () => {
+    const { runFunded, makeWinChance } = await import('./ror-sim/engine');
+    const { mulberry32 } = await import('./prop-ev');
+    const acc = account('C');
+    const ctx = { setup: LUCID_FLEX_50K, odds: acc.plan!.odds, win: makeWinChance(acc.plan!.odds) };
+    const start = { balance: 50000, floor: 48000, high: 50000, locked: false, payoutsTaken: 0, cycleDays: 0, cycleProfit: 0, cycleBest: 0, cycleWins: 0 };
+    for (let seed = 1; seed <= 20; seed++) {
+      const x = runFunded(ctx, acc.plan!.strategy, acc.plan!.qualify, mulberry32(seed));
+      const y = runFunded(ctx, acc.plan!.strategy, acc.plan!.qualify, mulberry32(seed), start);
+      expect(y).toEqual(x);
+    }
+  });
+});

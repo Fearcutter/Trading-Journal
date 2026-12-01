@@ -42,15 +42,15 @@ export default function ApexAccountsPage() {
   const statuses = useApexPayoutStatus(accounts, trades);
   const { addFirmAccount, updateFirmAccount } = useApexAccounts();
   const { sessions: liveSessions } = useLiveSession();
+  const liveIds = useMemo(() => new Set(liveSessions.map(s => s.id)), [liveSessions]);
   const tracked = useMemo(() => {
-    const liveIds = new Set(liveSessions.map(s => s.id));
     const out = new Map<string, TrackedAccount>();
     for (const a of accounts) {
       const t = a.rules ? trackAccount(a, trades, liveIds) : null;
       if (t) out.set(a.id, t);
     }
     return out;
-  }, [accounts, trades, liveSessions]);
+  }, [accounts, trades, liveIds]);
   // Firm-rule form: closed, adding (no account), or editing / switching this account
   const [firmForm, setFirmForm] = useState<{ existing?: ApexAccount } | null>(null);
   const [detailFirmId, setDetailFirmId] = useState<string | null>(null);
@@ -308,7 +308,7 @@ export default function ApexAccountsPage() {
       {activeFirm.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {activeFirm.map(acc => (
-            <FirmAccountCard key={acc.id} account={acc} tracked={tracked.get(acc.id)!} onOpen={() => setDetailFirmId(acc.id)} />
+            <FirmAccountCard key={acc.id} account={acc} tracked={tracked.get(acc.id)!} trades={trades} liveSessionIds={liveIds} onOpen={() => setDetailFirmId(acc.id)} />
           ))}
         </div>
       )}
@@ -473,6 +473,8 @@ export default function ApexAccountsPage() {
           key={detailFirm.id}
           account={detailFirm}
           tracked={tracked.get(detailFirm.id)!}
+          trades={trades}
+          liveSessionIds={liveIds}
           open
           onOpenChange={open => { if (!open) setDetailFirmId(null); }}
           onEdit={() => openEdit(detailFirm)}

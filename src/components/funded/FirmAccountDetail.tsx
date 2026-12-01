@@ -10,6 +10,8 @@ import { money } from '../../utils/ror-sim/format';
 import type { ApexAccount, FeeKind } from '../../types/apex-account';
 import type { TrackedAccount } from '../../utils/funded-tracker';
 import { nextTrade } from '../../utils/funded-plan';
+import { useAccountForecast, type OddsSource } from './useAccountForecast';
+import type { Trade } from '../../types/trade';
 
 const FEE_LABELS: Record<FeeKind, string> = { eval: 'Evaluation', reset: 'Reset', activation: 'Activation', other: 'Other' };
 const today = () => new Date().toISOString().slice(0, 10);
@@ -24,9 +26,11 @@ function Box({ label, value, tone }: { label: string; value: string; tone?: stri
 }
 
 /** A firm-rule account: where it stands, its payouts and fees, and stage changes. */
-export default function FirmAccountDetail({ account, tracked, open, onOpenChange, onEdit, readOnly }: {
+export default function FirmAccountDetail({ account, tracked, trades, liveSessionIds, open, onOpenChange, onEdit, readOnly }: {
   account: ApexAccount;
   tracked: TrackedAccount;
+  trades: Trade[];
+  liveSessionIds: ReadonlySet<string>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onEdit: () => void;
@@ -48,6 +52,9 @@ export default function FirmAccountDetail({ account, tracked, open, onOpenChange
   const feeTotal = fees.reduce((s, f) => s + f.amount, 0);
   const active = account.status === 'active';
   const next = active ? nextTrade(account, tracked) : null;
+  const [source, setSource] = useState<OddsSource>('all');
+  const { forecast, live } = useAccountForecast(account, tracked, trades, liveSessionIds, source);
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
 
   const pass = () => {
     const newFees = activation ? [...fees, { id: uuidv4(), date: passDate, kind: 'activation' as const, amount: activation }] : fees;
@@ -131,6 +138,35 @@ export default function FirmAccountDetail({ account, tracked, open, onOpenChange
             </p>
           </div>
         )}
+        {forecast && (
+          <div className="rounded-lg border border-slate-700 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Forecast from today</h4>
+              <select className="px-2 py-1 bg-slate-900 border border-slate-600 rounded-md text-xs text-slate-200" value={source} onChange={e => setSource(e.target.value as OddsSource)}>
+                <option value="all">Using all my live trades</option>
+                <option value="account">Using this account's trades only</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <Box
+                label={forecast.stage === 'eval' ? 'Passes' : `Reaches payout #${tracked.stage === 'funded' ? tracked.payoutsTaken + 1 : 1}`}
+                value={pct(forecast.success.p)}
+                tone="text-emerald-400"
+              />
+              <Box label={forecast.stage === 'eval' ? 'Fails' : 'Blown first'} value={pct(forecast.failure.p)} tone="text-rose-400" />
+              <Box label="Days to get there" value={forecast.avgDays === null ? '—' : forecast.avgDays.toFixed(1)} />
+              <Box label="Trades to get there" value={forecast.avgTrades === null ? '—' : forecast.avgTrades.toFixed(1)} />
+            </div>
+            <p className="text-xs text-slate-500">
+              {live
+                ? <>From {live.trades} real trade{live.trades === 1 ? '' : 's'}: {pct(live.odds.winRate)} win rate (likely {pct(live.winRateLow)}–{pct(live.winRateHigh)}) at {live.odds.rewardRisk.toFixed(2)} reward:risk.{live.trades < 30 ? ' Few trades so far, so treat this as rough.' : ''}</>
+                : <>No real trades with a stop yet, so this uses the simulator's odds ({pct(account.plan!.odds.winRate)} win rate).</>}
+              {' '}Plays this plan forward {forecast.runs.toLocaleString()} times from today's balance and floor.
+              {forecast.unfinished > 0.01 ? ` ${pct(forecast.unfinished)} were still going after ${forecast.stage === 'eval' ? 120 : 500} days.` : ''}
+            </p>
+          </div>
+        )}
+
         {!account.plan && active && (
           <p className="text-xs text-slate-500">No trading plan picked. Edit the account to pick one and see what the plan says to trade next.</p>
         )}

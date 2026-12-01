@@ -68,6 +68,36 @@ function mayTrade(plan: TradePlan, taken: number, lastWon: boolean | null, rand:
   return rand() < plan.extraChance;
 }
 
+/** An account part-way through a stage, to continue from instead of a fresh start. */
+export interface AccountStart {
+  balance: number;
+  floor: number;
+  high: number;
+  locked: boolean;
+}
+
+export interface EvalStart extends AccountStart {
+  bestDay: number;
+  daysTraded: number;
+}
+
+export interface FundedStart extends AccountStart {
+  payoutsTaken: number;
+  /** Qualifying days, profit, best day and winning trades so far this payout cycle. */
+  cycleDays: number;
+  cycleProfit: number;
+  cycleBest: number;
+  cycleWins: number;
+}
+
+function restore(acct: SimAccount, start: AccountStart | undefined) {
+  if (!start) return;
+  acct.balance = start.balance;
+  acct.floor = start.floor;
+  acct.high = start.high;
+  acct.locked = start.locked;
+}
+
 export interface Ctx {
   setup: SimSetup;
   odds: Odds;
@@ -75,15 +105,18 @@ export interface Ctx {
 }
 
 /** Plays the evaluation. */
-export function runEval(ctx: Ctx, plan: TradePlan, rand: () => number): { end: Lifecycle['evalEnd']; trades: number; days: number } {
+export function runEval(ctx: Ctx, plan: TradePlan, rand: () => number, start?: EvalStart): { end: Lifecycle['evalEnd']; trades: number; days: number } {
   const { setup } = ctx;
   const ev = setup.eval;
   const acct = new SimAccount(setup.size, ev.drawdown, setup.breach);
+  restore(acct, start);
   const dll = ev.dailyLossLimit;
   const p = ctx.win(plan);
   const cost = tradeCost(plan.risk, ctx.odds);
-  let best = 0;
+  let best = start?.bestDay ?? 0;
   let trades = 0;
+  // Days are counted from the start; the minimum-days rule includes days already traded
+  const before = start?.daysTraded ?? 0;
   for (let day = 1; day <= EVAL_DAY_LIMIT; day++) {
     let pl = 0;
     let taken = 0;
@@ -104,7 +137,7 @@ export function runEval(ctx: Ctx, plan: TradePlan, rand: () => number): { end: L
     if (acct.close()) return { end: 'failed', trades, days: day };
     best = Math.max(best, pl);
     const profit = acct.balance - setup.size;
-    if (profit >= ev.profitTarget && day >= ev.minDays && consistencyOk(best, profit, ev.consistencyPct)) {
+    if (profit >= ev.profitTarget && before + day >= ev.minDays && consistencyOk(best, profit, ev.consistencyPct)) {
       return { end: 'passed', trades, days: day };
     }
   }
@@ -179,22 +212,26 @@ export interface FundedRun {
 }
 
 /** Plays the funded account until it blows, reaches the payout limit or the day limit. */
-export function runFunded(ctx: Ctx, strategy: Strategy, qualify: TradePlan, rand: () => number): FundedRun {
+export function runFunded(ctx: Ctx, strategy: Strategy, qualify: TradePlan, rand: () => number, start?: FundedStart): FundedRun {
   const { setup } = ctx;
   const f = setup.funded;
   const acct = new SimAccount(setup.size, f.drawdown, setup.breach);
+  restore(acct, start);
   const dll = f.dailyLossLimit;
   const payouts: PayoutRecord[] = [];
-  let cycleDays = 0, cycleProfit = 0, cycleBest = 0, cycleWins = 0;
+  // Payouts taken before the start count toward caps, goals and the payout limit
+  const earlier = start?.payoutsTaken ?? 0;
+  const paidSoFar = () => earlier + payouts.length;
+  let cycleDays = start?.cycleDays ?? 0, cycleProfit = start?.cycleProfit ?? 0, cycleBest = start?.cycleBest ?? 0, cycleWins = start?.cycleWins ?? 0;
   let trades = 0;
   let tradesToFirst: number | null = null;
 
-  const stage = (): 'build' | 'qualify' => (acct.balance < targetBalance(setup, acct.floor, payouts.length) - 1e-9 ? 'build' : 'qualify');
+  const stage = (): 'build' | 'qualify' => (acct.balance < targetBalance(setup, acct.floor, paidSoFar()) - 1e-9 ? 'build' : 'qualify');
   // A fixed strategy that doesn't switch to the qualifying trade plays the same trade throughout
   const pureFixed = !!strategy.fixed && !strategy.useQualify;
   const planFor = (st: 'build' | 'qualify'): TradePlan => choosePlan(strategy, qualify, ctx, {
-    stage: st, room: acct.room, remaining: targetBalance(setup, acct.floor, payouts.length) - acct.balance,
-    payoutsTaken: payouts.length, cycleWins,
+    stage: st, room: acct.room, remaining: targetBalance(setup, acct.floor, paidSoFar()) - acct.balance,
+    payoutsTaken: paidSoFar(), cycleWins,
   });
 
   for (let day = 1; day <= FUNDED_DAY_LIMIT; day++) {
@@ -228,15 +265,15 @@ export function runFunded(ctx: Ctx, strategy: Strategy, qualify: TradePlan, rand
     cycleProfit += pl;
     cycleBest = Math.max(cycleBest, pl);
     if (taken > 0 && countsTowardPayout(pl, f)) cycleDays++;
-    if (!payoutCycleReady(cycleDays, cycleProfit, cycleBest, f, payouts.length)) continue;
-    const available = payoutAvailable(acct.balance, acct.floor, setup.size, f, payouts.length);
-    if (available < payoutGoal(setup, payouts.length) - 1e-9 || available < Math.max(f.minPayout, 1)) continue;
+    if (!payoutCycleReady(cycleDays, cycleProfit, cycleBest, f, paidSoFar())) continue;
+    const available = payoutAvailable(acct.balance, acct.floor, setup.size, f, paidSoFar());
+    if (available < payoutGoal(setup, paidSoFar()) - 1e-9 || available < Math.max(f.minPayout, 1)) continue;
 
     acct.withdraw(available);
     payouts.push({ gross: available, net: available * f.split, day, trades, balanceAfter: acct.balance, roomAfter: acct.room });
     if (tradesToFirst === null) tradesToFirst = trades;
     cycleDays = 0; cycleProfit = 0; cycleBest = 0; cycleWins = 0;
-    if (f.maxPayouts !== null && payouts.length >= f.maxPayouts) return { end: 'finished', trades, days: day, payouts, tradesToFirst };
+    if (f.maxPayouts !== null && paidSoFar() >= f.maxPayouts) return { end: 'finished', trades, days: day, payouts, tradesToFirst };
   }
   return { end: 'unfinished', trades, days: FUNDED_DAY_LIMIT, payouts, tradesToFirst };
 }

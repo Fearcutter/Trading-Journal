@@ -4,6 +4,8 @@ import { money } from '../../utils/ror-sim/format';
 import type { ApexAccount } from '../../types/apex-account';
 import type { TrackedAccount } from '../../utils/funded-tracker';
 import { nextTrade } from '../../utils/funded-plan';
+import { useAccountForecast } from './useAccountForecast';
+import type { Trade } from '../../types/trade';
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
@@ -15,7 +17,14 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: str
 }
 
 /** One firm-rule account on the Funded Accounts page. */
-export default function FirmAccountCard({ account, tracked, onOpen }: { account: ApexAccount; tracked: TrackedAccount; onOpen: () => void }) {
+export default function FirmAccountCard({ account, tracked, trades, liveSessionIds, onOpen }: {
+  account: ApexAccount;
+  tracked: TrackedAccount;
+  trades: Trade[];
+  liveSessionIds: ReadonlySet<string>;
+  onOpen: () => void;
+}) {
+  const { forecast } = useAccountForecast(account, tracked, trades, liveSessionIds, 'all');
   const ready = tracked.needs.length === 0 && !(tracked.stage === 'funded' && tracked.finished);
   const progress = tracked.progress;
   const next = nextTrade(account, tracked);
@@ -68,6 +77,13 @@ export default function FirmAccountCard({ account, tracked, onOpen }: { account:
             Next: <span className="text-rose-300 font-mono">{money(next.risk)}</span> risk to make{' '}
             <span className="text-emerald-300 font-mono">{money(next.reward)}</span>
             <span className="text-slate-500"> · {next.contracts} contract{next.contracts === 1 ? '' : 's'}</span>
+          </p>
+        )}
+        {forecast && !tracked.touchedFloor && (
+          <p className="text-xs text-slate-400 mb-1">
+            Forecast: <span className="text-emerald-400">{Math.round(forecast.success.p * 100)}%</span>{' '}
+            {forecast.stage === 'eval' ? 'pass' : 'reach the next payout'},{' '}
+            <span className="text-rose-400">{Math.round(forecast.failure.p * 100)}%</span> {forecast.stage === 'eval' ? 'fail' : 'blown first'}
           </p>
         )}
         {tracked.touchedFloor && (

@@ -30,6 +30,8 @@ export interface TrackedDay {
 interface Common {
   balance: number;
   floor: number;
+  /** The high point the floor trails from. */
+  high: number;
   room: number;
   locked: boolean;
   /** The balance reached the floor on some trade or close: the account is probably blown. */
@@ -144,7 +146,7 @@ export function trackAccount(account: ApexAccount, trades: Trade[], liveSessionI
     }
     const progress = Math.round((clamp01(profit / Math.max(ev.profitTarget, 1)) * 0.8 + clamp01(days.length / Math.max(ev.minDays, 1)) * 0.2) * 100);
     return {
-      stage: 'eval', progress, balance: acct.balance, floor: acct.floor, room: acct.room, locked: acct.locked, touchedFloor,
+      stage: 'eval', progress, balance: acct.balance, floor: acct.floor, high: acct.high, room: acct.room, locked: acct.locked, touchedFloor,
       days, trades: mine.length, feesPaid,
       profit, target: ev.profitTarget, bestDay: best, bestDayShare: profit > 0 ? best / profit : null,
       daysTraded: days.length, minDays: ev.minDays, needs,
@@ -209,7 +211,7 @@ export function trackAccount(account: ApexAccount, trades: Trade[], liveSessionI
   const dayPart = f.minDaysPerPayout > 0 ? clamp01(cycleQualifying / f.minDaysPerPayout) : 1;
   const progress = finished || needs.length === 0 ? 100 : Math.round((moneyPart * 0.6 + dayPart * 0.4) * 100);
   return {
-    stage: 'funded', progress, balance: acct.balance, floor: acct.floor, room: acct.room, locked: acct.locked, touchedFloor,
+    stage: 'funded', progress, balance: acct.balance, floor: acct.floor, high: acct.high, room: acct.room, locked: acct.locked, touchedFloor,
     days, trades: mine.length, feesPaid,
     payoutsTaken: taken, grossPaid, netPaid: grossPaid * f.split,
     cycleDays, cycleQualifyingDays: cycleQualifying, cycleProfit, cycleBest, cycleWins,
