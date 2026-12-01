@@ -3,6 +3,7 @@ import Card from '../ui/Card';
 import { money } from '../../utils/ror-sim/format';
 import type { ApexAccount } from '../../types/apex-account';
 import type { TrackedAccount } from '../../utils/funded-tracker';
+import { nextTrade } from '../../utils/funded-plan';
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
@@ -17,6 +18,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: str
 export default function FirmAccountCard({ account, tracked, onOpen }: { account: ApexAccount; tracked: TrackedAccount; onOpen: () => void }) {
   const ready = tracked.needs.length === 0 && !(tracked.stage === 'funded' && tracked.finished);
   const progress = tracked.progress;
+  const next = nextTrade(account, tracked);
   const roomTone = tracked.room < 500 ? 'text-rose-400' : tracked.room < 1000 ? 'text-amber-400' : 'text-emerald-400';
 
   return (
@@ -61,6 +63,13 @@ export default function FirmAccountCard({ account, tracked, onOpen }: { account:
           )}
         </div>
 
+        {next && !tracked.touchedFloor && (
+          <p className="text-xs text-slate-300 mb-1">
+            Next: <span className="text-rose-300 font-mono">{money(next.risk)}</span> risk to make{' '}
+            <span className="text-emerald-300 font-mono">{money(next.reward)}</span>
+            <span className="text-slate-500"> · {next.contracts} contract{next.contracts === 1 ? '' : 's'}</span>
+          </p>
+        )}
         {tracked.touchedFloor && (
           <p className="text-xs text-rose-400 flex items-center gap-1">
             <AlertTriangle size={11} /> Reached the drawdown floor on {tracked.touchedFloor}: this account looks blown.

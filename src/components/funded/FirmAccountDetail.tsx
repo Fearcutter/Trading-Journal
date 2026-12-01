@@ -9,6 +9,7 @@ import { useApexAccounts } from '../../context/ApexAccountContext';
 import { money } from '../../utils/ror-sim/format';
 import type { ApexAccount, FeeKind } from '../../types/apex-account';
 import type { TrackedAccount } from '../../utils/funded-tracker';
+import { nextTrade } from '../../utils/funded-plan';
 
 const FEE_LABELS: Record<FeeKind, string> = { eval: 'Evaluation', reset: 'Reset', activation: 'Activation', other: 'Other' };
 const today = () => new Date().toISOString().slice(0, 10);
@@ -46,6 +47,7 @@ export default function FirmAccountDetail({ account, tracked, open, onOpenChange
   const kept = payouts.reduce((s, p) => s + p.gross, 0) * rules.funded.split;
   const feeTotal = fees.reduce((s, f) => s + f.amount, 0);
   const active = account.status === 'active';
+  const next = active ? nextTrade(account, tracked) : null;
 
   const pass = () => {
     const newFees = activation ? [...fees, { id: uuidv4(), date: passDate, kind: 'activation' as const, amount: activation }] : fees;
@@ -114,6 +116,24 @@ export default function FirmAccountDetail({ account, tracked, open, onOpenChange
             </p>
           )}
         </div>
+
+        {next && (
+          <div className="rounded-lg border border-blue-500/30 bg-blue-500/5 p-3 text-sm">
+            <p className="text-xs text-slate-500 mb-1">{account.plan?.strategy.name} · {next.phase}</p>
+            <p className="text-slate-200">
+              Plan says next: risk <span className="font-mono text-rose-300">{money(next.risk)}</span> to make{' '}
+              <span className="font-mono text-emerald-300">{money(next.reward)}</span>
+              {' '}({next.contracts} contract{next.contracts === 1 ? '' : 's'} at your usual stop)
+            </p>
+            <p className="text-xs text-slate-500 mt-1">
+              Up to {next.maxTradesPerDay} trade{next.maxTradesPerDay === 1 ? '' : 's'} a day
+              {next.stopAfterWin ? ', stop after a win' : ''}{next.stopAfterLoss ? ', stop after a loss' : ''}.
+            </p>
+          </div>
+        )}
+        {!account.plan && active && (
+          <p className="text-xs text-slate-500">No trading plan picked. Edit the account to pick one and see what the plan says to trade next.</p>
+        )}
 
         {!readOnly && active && tracked.stage === 'eval' && (
           <div className="rounded-lg border border-slate-700 p-3 space-y-2">

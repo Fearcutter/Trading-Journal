@@ -7,7 +7,9 @@ import SetupEditor from '../ror-sim/SetupEditor';
 import { Field, Num, fieldCls } from '../ror-sim/fields';
 import { useFirmChoices } from './useFirmChoices';
 import { money } from '../../utils/ror-sim/format';
-import type { AccountStage, ApexAccount, FeeEntry, PayoutEntry } from '../../types/apex-account';
+import type { AccountPlan, AccountStage, ApexAccount, FeeEntry, PayoutEntry } from '../../types/apex-account';
+import { planFromSimulator, simulatorPlans } from '../../utils/funded-plan';
+import type { Strategy, TradePlan } from '../../utils/ror-sim/types';
 import type { FirmAccountFields } from '../../utils/funded-account-fields';
 import type { SimSetup } from '../../utils/ror-sim/types';
 
@@ -41,6 +43,8 @@ export default function FirmAccountForm({ existing, onSave, onCancel }: {
   const [paidEval, setPaidEval] = useState<number | null>(null);
   const [paidActivation, setPaidActivation] = useState<number | null>(null);
   const [showRules, setShowRules] = useState(false);
+  const [sim] = useState(simulatorPlans);
+  const [plan, setPlan] = useState<AccountPlan | undefined>(existing?.plan);
 
   const groups = useMemo(() => {
     const out = new Map<string, typeof choices>();
@@ -88,7 +92,7 @@ export default function FirmAccountForm({ existing, onSave, onCancel }: {
       opening,
       fees,
       payouts: [...earlier, ...kept],
-      plan: existing?.plan,
+      plan,
       notes: existing?.notes ?? '',
     });
   };
@@ -139,6 +143,25 @@ export default function FirmAccountForm({ existing, onSave, onCancel }: {
             {isNew && stage === 'funded' && <Num label="Activation fee paid ($)" value={paidActivation} onChange={setPaidActivation} />}
           </div>
 
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <Field label="Trading plan" hint="Strategies as set on the Risk of Ruin & EV page. A copy is kept with this account.">
+              <select
+                className={fieldCls}
+                value={plan?.strategy.id ?? ''}
+                onChange={e => setPlan(e.target.value ? planFromSimulator(e.target.value as Strategy['id'], sim) : undefined)}
+              >
+                <option value="">No plan</option>
+                {sim.strategies.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </Field>
+            {plan && (
+              <div className="md:col-span-2 text-xs text-slate-400 space-y-0.5 self-end">
+                <p>{plan.strategy.description}</p>
+                <p className="text-slate-500">{planSummary(plan)}</p>
+              </div>
+            )}
+          </div>
+
           <label className="flex items-center gap-2 text-sm text-slate-300">
             <input type="checkbox" checked={midway} onChange={e => setMidway(e.target.checked)} className="rounded border-slate-600 bg-slate-800" />
             I've already traded on this account before tracking it here
@@ -180,4 +203,21 @@ export default function FirmAccountForm({ existing, onSave, onCancel }: {
       </div>
     </Card>
   );
+}
+
+const size = (p: TradePlan) => `risk ${money(p.risk)} to make ${money(p.reward)}`;
+
+/** The plan's trade sizes in one line. */
+function planSummary(plan: AccountPlan): string {
+  const s = plan.strategy;
+  const parts = [`Evaluation: ${size(plan.evalPlan)}`];
+  if (s.id === 'D') parts.push(`Funded: ${Math.round((s.dynamicShare ?? 0.5) * 100)}% of the room to the floor`);
+  else if (s.fixed) parts.push(`Funded: ${size(s.build)} every trade`);
+  else {
+    parts.push(`Funded: ${size(s.build)}`);
+    if (s.afterFirstWin) parts.push(`after the first win ${size(s.afterFirstWin)}`);
+    parts.push(`after a payout ${size(s.afterPayout)}`);
+  }
+  if (!(s.fixed && !s.useQualify)) parts.push(`qualifying days ${size(plan.qualify)}`);
+  return parts.join(' · ');
 }

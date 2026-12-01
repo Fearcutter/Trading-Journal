@@ -141,9 +141,33 @@ export function dynamicSize(share: number, room: number, remaining: number, rewa
   return { risk, reward: roundTo(risk * rewardRisk, 10) };
 }
 
-function dynamicPlan(s: Strategy, ctx: Ctx, room: number, remaining: number): TradePlan {
+function dynamicPlan(s: Strategy, ctx: Pick<Ctx, 'setup' | 'odds'>, room: number, remaining: number): TradePlan {
   const size = dynamicSize(s.dynamicShare ?? 0.5, room, remaining, ctx.odds.rewardRisk, ctx.setup.maxContracts * ctx.odds.riskPerContract);
   return { ...s.build, ...size, winRate: null };
+}
+
+/** Where a funded account is in its payout cycle, as far as choosing the next trade goes. */
+export interface PlanState {
+  stage: 'build' | 'qualify';
+  /** Room to the floor. */
+  room: number;
+  /** Still needed to reach the payout goal balance. */
+  remaining: number;
+  payoutsTaken: number;
+  /** Winning trades so far this payout cycle. */
+  cycleWins: number;
+}
+
+/** The trade a strategy takes next on a funded account. */
+export function choosePlan(strategy: Strategy, qualify: TradePlan, ctx: Pick<Ctx, 'setup' | 'odds'>, st: PlanState): TradePlan {
+  // A fixed strategy that doesn't switch to the qualifying trade plays the same trade throughout
+  if (strategy.fixed && !strategy.useQualify) return strategy.build;
+  if (st.stage === 'qualify') return qualify;
+  if (strategy.fixed) return strategy.build;
+  if (strategy.id === 'D') return dynamicPlan(strategy, ctx, st.room, st.remaining);
+  if (st.payoutsTaken > 0) return strategy.afterPayout;
+  if (strategy.afterFirstWin && st.cycleWins > 0) return strategy.afterFirstWin;
+  return strategy.build;
 }
 
 export interface FundedRun {
@@ -168,15 +192,10 @@ export function runFunded(ctx: Ctx, strategy: Strategy, qualify: TradePlan, rand
   const stage = (): 'build' | 'qualify' => (acct.balance < targetBalance(setup, acct.floor, payouts.length) - 1e-9 ? 'build' : 'qualify');
   // A fixed strategy that doesn't switch to the qualifying trade plays the same trade throughout
   const pureFixed = !!strategy.fixed && !strategy.useQualify;
-  const planFor = (st: 'build' | 'qualify'): TradePlan => {
-    if (pureFixed) return strategy.build;
-    if (st === 'qualify') return qualify;
-    if (strategy.fixed) return strategy.build;
-    if (strategy.id === 'D') return dynamicPlan(strategy, ctx, acct.room, targetBalance(setup, acct.floor, payouts.length) - acct.balance);
-    if (payouts.length > 0) return strategy.afterPayout;
-    if (strategy.afterFirstWin && cycleWins > 0) return strategy.afterFirstWin;
-    return strategy.build;
-  };
+  const planFor = (st: 'build' | 'qualify'): TradePlan => choosePlan(strategy, qualify, ctx, {
+    stage: st, room: acct.room, remaining: targetBalance(setup, acct.floor, payouts.length) - acct.balance,
+    payoutsTaken: payouts.length, cycleWins,
+  });
 
   for (let day = 1; day <= FUNDED_DAY_LIMIT; day++) {
     const startStage = stage();
