@@ -82,7 +82,16 @@ export default function ApexPasswordGate({ children, onLockStateChange, showChan
 
   // Password set but not unlocked — show enter form
   if (!unlocked) {
-    return <EnterPasswordForm hash={passwordHash} onSuccess={() => handleUnlock(true)} />;
+    return (
+      <EnterPasswordForm
+        hash={passwordHash}
+        onSuccess={() => handleUnlock(true)}
+        onReset={async () => {
+          await setPasswordHash(null);
+          toast.success('Lock removed. Set a new password.');
+        }}
+      />
+    );
   }
 
   // Unlocked — show content with lock/change controls
@@ -177,9 +186,12 @@ function SetPasswordForm({ onSet }: { onSet: (password: string) => void }) {
   );
 }
 
-function EnterPasswordForm({ hash, onSuccess }: { hash: string; onSuccess: () => void }) {
+function EnterPasswordForm({ hash, onSuccess, onReset }: { hash: string; onSuccess: () => void; onReset: () => void }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [forgot, setForgot] = useState(false);
+
+  if (forgot) return <ForgotPasswordForm onReset={onReset} onBack={() => setForgot(false)} />;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -214,6 +226,66 @@ function EnterPasswordForm({ hash, onSuccess }: { hash: string; onSuccess: () =>
           </div>
           {error && <p className="text-xs text-rose-400">{error}</p>}
           <Button type="submit" className="w-full">Unlock</Button>
+          <button type="button" onClick={() => setForgot(true)} className="w-full text-xs text-slate-400 hover:text-slate-200">
+            Forgot password?
+          </button>
+        </form>
+      </Card>
+    </div>
+  );
+}
+
+/** Proves it's the journal owner by checking their journal login password, then removes the page lock. */
+function ForgotPasswordForm({ onReset, onBack }: { onReset: () => void; onBack: () => void }) {
+  const { user } = useAuth();
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user?.email) return;
+    setError('');
+    setChecking(true);
+    const { error: authError } = await supabase.auth.signInWithPassword({ email: user.email, password });
+    setChecking(false);
+    if (authError) {
+      setError('That is not your journal login password');
+      setPassword('');
+      return;
+    }
+    onReset();
+  };
+
+  return (
+    <div className="flex items-center justify-center py-16">
+      <Card className="w-full max-w-sm">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="text-center mb-2">
+            <KeyRound size={32} className="mx-auto text-slate-400 mb-2" />
+            <h2 className="text-lg font-semibold text-slate-50">Reset page password</h2>
+            <p className="text-xs text-slate-400 mt-1">
+              Enter the password you sign in to the journal with. This removes the page lock so you can set a new one.
+              Your accounts are not changed.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <label className="block text-sm font-medium text-slate-300">Journal login password</label>
+            <input
+              type="password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              autoFocus
+              className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded-lg text-sm text-slate-50 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+          {error && <p className="text-xs text-rose-400">{error}</p>}
+          <Button type="submit" className="w-full" disabled={checking || !password}>
+            {checking ? 'Checking...' : 'Reset lock'}
+          </Button>
+          <button type="button" onClick={onBack} className="w-full text-xs text-slate-400 hover:text-slate-200">
+            Back
+          </button>
         </form>
       </Card>
     </div>
