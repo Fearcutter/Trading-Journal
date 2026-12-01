@@ -1,3 +1,5 @@
+import type { SimSetup, Strategy, TradePlan, Odds } from '../utils/ror-sim/types';
+
 export type ApexAccountSize = 25000 | 50000 | 100000 | 150000 | 200000 | 300000;
 export type ApexDrawdownType = 'eod' | 'intraday';
 export type ApexRuleSet = 'legacy' | 'apex3';
@@ -20,6 +22,49 @@ export interface ApexAccount {
   notes: string;
   createdAt: string;
   updatedAt: string;
+
+  // --- Firm-rule accounts (added 2026-11-30). Accounts without `rules` are the original Apex accounts. ---
+  /** The firm's rules, copied from a Prop Firm EV firm or a saved simulator setup. */
+  rules?: SimSetup;
+  /** e.g. "Tradeify Select Flex 25K". */
+  firmLabel?: string;
+  stage?: AccountStage;
+  /** Date the evaluation was passed (YYYY-MM-DD). Funded tracking starts the day after. */
+  passedOn?: string;
+  fees?: FeeEntry[];
+  payouts?: PayoutEntry[];
+  plan?: AccountPlan;
+  /** This account's result = the logged $ result × this (copy trading at a different size). Missing = 1. */
+  copySize?: number;
+  /** When tracking starts part-way through a stage: balance and floor at that point. */
+  opening?: { balance: number; floor: number };
+}
+
+export type AccountStage = 'eval' | 'funded';
+export type FeeKind = 'eval' | 'reset' | 'activation' | 'other';
+
+export interface FeeEntry {
+  id: string;
+  date: string;
+  kind: FeeKind;
+  amount: number;
+}
+
+export interface PayoutEntry {
+  id: string;
+  date: string;
+  /** Amount withdrawn from the account, before the profit split. */
+  gross: number;
+  /** Taken before tracking started: counted in the totals, already out of the opening balance. */
+  beforeTracking?: boolean;
+}
+
+/** The simulator strategy this account is traded with, copied when picked. */
+export interface AccountPlan {
+  strategy: Strategy;
+  evalPlan: TradePlan;
+  qualify: TradePlan;
+  odds: Odds;
 }
 
 export interface ApexAccountFormData {

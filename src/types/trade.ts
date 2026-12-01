@@ -48,6 +48,8 @@ export interface Trade {
   overlap?: boolean;
   customFields?: Record<string, string[]>;
   accountIds?: string[];
+  /** Exact $ result on an account when it differs from dollarPL × the account's copy size, by account id. */
+  accountPL?: Record<string, number>;
   sessionId?: string;
   /** A trade the user would have taken but didn't (not traded on any account). Kept out of real stats. */
   potential?: boolean;
@@ -91,6 +93,7 @@ export interface TradeFormData {
   overlap?: boolean;
   customFields?: Record<string, string[]>;
   accountIds?: string[];
+  accountPL?: Record<string, number>;
   pointsPL?: number;
   dollarPL?: number;
   riskReward?: number;

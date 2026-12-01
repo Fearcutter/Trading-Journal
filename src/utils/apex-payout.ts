@@ -1,6 +1,7 @@
 import type { ApexAccount } from '../types/apex-account';
 import { APEX_ACCOUNT_CONFIGS } from '../types/apex-account';
 import type { Trade } from '../types/trade';
+import { accountTrades, accountTradePL } from './funded-tracker';
 
 export interface DayPL {
   date: string;
@@ -29,15 +30,15 @@ export interface EligibilityResult {
   progress: number; // 0-100
 }
 
-function getAccountTrades(account: ApexAccount, trades: Trade[]): Trade[] {
-  return trades.filter(t => t.accountIds?.includes(account.id) && !t.sessionId);
+function getAccountTrades(account: ApexAccount, trades: Trade[], liveSessionIds: ReadonlySet<string>): Trade[] {
+  return accountTrades(account, trades, liveSessionIds);
 }
 
-function groupByDate(trades: Trade[]): DayPL[] {
+function groupByDate(trades: Trade[], account: ApexAccount): DayPL[] {
   const map = new Map<string, { dollarPL: number; tradeCount: number }>();
   for (const t of trades) {
     const existing = map.get(t.date) || { dollarPL: 0, tradeCount: 0 };
-    existing.dollarPL += t.dollarPL;
+    existing.dollarPL += accountTradePL(t, account);
     existing.tradeCount += 1;
     map.set(t.date, existing);
   }
@@ -66,9 +67,9 @@ function formatDate(d: Date): string {
   return d.toISOString().split('T')[0];
 }
 
-export function computeCurrentCycle(account: ApexAccount, trades: Trade[]): PayoutCycle {
-  const accountTrades = getAccountTrades(account, trades);
-  const allDays = groupByDate(accountTrades);
+/** Live session ids: trades inside these sessions count toward accounts (backtest sessions never do). */
+export function computeCurrentCycle(account: ApexAccount, trades: Trade[], liveSessionIds: ReadonlySet<string> = new Set()): PayoutCycle {
+  const allDays = groupByDate(getAccountTrades(account, trades, liveSessionIds), account);
 
   // For the current cycle, we use all trades since start (or last payout tracking would be external)
   const tradingDays = allDays;

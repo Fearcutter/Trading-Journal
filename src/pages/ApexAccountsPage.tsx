@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useView } from '../context/ViewContext';
 import { useApexAccounts } from '../context/ApexAccountContext';
 import { useTrades } from '../context/TradeContext';
@@ -7,6 +7,13 @@ import type { ApexAccountFormData, ApexAccountSize, ApexAccountStatus } from '..
 import { APEX_ACCOUNT_CONFIGS } from '../types/apex-account';
 import ApexAccountDetail from '../components/dashboard/ApexAccountDetail';
 import ApexPasswordGate, { ApexLockControls } from '../components/apex/ApexPasswordGate';
+import FirmAccountForm from '../components/funded/FirmAccountForm';
+import FirmAccountCard from '../components/funded/FirmAccountCard';
+import FirmAccountDetail from '../components/funded/FirmAccountDetail';
+import { useLiveSession } from '../context/LiveSessionContext';
+import { trackAccount, type TrackedAccount } from '../utils/funded-tracker';
+import type { ApexAccount } from '../types/apex-account';
+import type { FirmAccountFields } from '../utils/funded-account-fields';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
@@ -33,6 +40,36 @@ export default function ApexAccountsPage() {
   const { readOnly } = useView();
   const { trades } = useTrades();
   const statuses = useApexPayoutStatus(accounts, trades);
+  const { addFirmAccount, updateFirmAccount } = useApexAccounts();
+  const { sessions: liveSessions } = useLiveSession();
+  const tracked = useMemo(() => {
+    const liveIds = new Set(liveSessions.map(s => s.id));
+    const out = new Map<string, TrackedAccount>();
+    for (const a of accounts) {
+      const t = a.rules ? trackAccount(a, trades, liveIds) : null;
+      if (t) out.set(a.id, t);
+    }
+    return out;
+  }, [accounts, trades, liveSessions]);
+  // Firm-rule form: closed, adding (no account), or editing / switching this account
+  const [firmForm, setFirmForm] = useState<{ existing?: ApexAccount } | null>(null);
+  const [detailFirmId, setDetailFirmId] = useState<string | null>(null);
+
+  const saveFirm = (fields: FirmAccountFields) => {
+    const existing = firmForm?.existing;
+    if (existing) {
+      updateFirmAccount(existing.id, fields);
+      toast.success(`Saved ${fields.label}`);
+    } else {
+      addFirmAccount(fields);
+      toast.success(`Added ${fields.label}`);
+    }
+    setFirmForm(null);
+  };
+  const openEdit = (acc: ApexAccount) => {
+    setDetailFirmId(null);
+    if (acc.rules) { resetForm(); setFirmForm({ existing: acc }); } else startEdit(acc.id);
+  };
   const [detailAccountId, setDetailAccountId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
@@ -115,6 +152,10 @@ export default function ApexAccountsPage() {
   const activeStatuses = statuses
     .filter(s => s.account.status === 'active')
     .sort((a, b) => a.account.label.localeCompare(b.account.label));
+  const activeFirm = accounts
+    .filter(a => a.status === 'active' && tracked.has(a.id))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  const detailFirm = accounts.find(a => a.id === detailFirmId);
   const inactiveAccounts = accounts
     .filter(a => a.status !== 'active')
     .sort((a, b) => a.label.localeCompare(b.label));
@@ -135,14 +176,23 @@ export default function ApexAccountsPage() {
             />
           )}
           {!readOnly && (
-            <Button size="sm" onClick={() => { resetForm(); setShowForm(true); }}>
+            <Button size="sm" onClick={() => { resetForm(); setFirmForm({}); }}>
               <Plus size={14} /> Add Account
             </Button>
           )}
         </div>
       </div>
 
-      {/* Add/Edit Form */}
+      {firmForm && (
+        <FirmAccountForm
+          key={firmForm.existing?.id ?? 'new'}
+          existing={firmForm.existing}
+          onSave={saveFirm}
+          onCancel={() => setFirmForm(null)}
+        />
+      )}
+
+      {/* Add/Edit Form (original Apex accounts) */}
       {showForm && (
         <Card>
           <h3 className="text-sm font-medium text-slate-300 mb-3">{editId ? 'Edit Account' : 'Add Account'}</h3>
@@ -240,9 +290,27 @@ export default function ApexAccountsPage() {
             <div className="flex gap-2 pt-1">
               <Button size="sm" onClick={handleSubmit}>{editId ? 'Update' : 'Add'}</Button>
               <Button size="sm" variant="secondary" onClick={resetForm}>Cancel</Button>
+              {editId && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => { const acc = accounts.find(a => a.id === editId); resetForm(); if (acc) setFirmForm({ existing: acc }); }}
+                >
+                  Switch to firm rules
+                </Button>
+              )}
             </div>
           </div>
         </Card>
+      )}
+
+      {/* Firm-rule accounts */}
+      {activeFirm.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {activeFirm.map(acc => (
+            <FirmAccountCard key={acc.id} account={acc} tracked={tracked.get(acc.id)!} onOpen={() => setDetailFirmId(acc.id)} />
+          ))}
+        </div>
       )}
 
       {/* Active Accounts — Payout Status Cards */}
@@ -339,13 +407,13 @@ export default function ApexAccountsPage() {
       )}
 
       {/* Empty state */}
-      {accounts.length === 0 && !showForm && (
+      {accounts.length === 0 && !showForm && !firmForm && (
         <Card>
           <div className="py-12 text-center">
             <Landmark size={48} className="mx-auto text-slate-600 mb-3" />
             <p className="text-sm text-slate-400 mb-4">No accounts added yet</p>
             {!readOnly && (
-              <Button onClick={() => setShowForm(true)}>
+              <Button onClick={() => setFirmForm({})}>
                 <Plus size={14} /> Add Your First Account
               </Button>
             )}
@@ -363,9 +431,17 @@ export default function ApexAccountsPage() {
               return (
                 <div key={acc.id} className="flex items-center justify-between py-2 px-3 bg-slate-800 border border-slate-700 rounded-lg group">
                   <div className="flex items-center gap-3">
-                    <span className="text-sm text-slate-400">{formatSize(acc.accountSize)} {acc.label}</span>
+                    {acc.rules ? (
+                      <button onClick={() => setDetailFirmId(acc.id)} className="text-sm text-slate-400 hover:text-slate-200">
+                        {acc.label} <span className="text-xs text-slate-500">{acc.firmLabel}</span>
+                      </button>
+                    ) : (
+                      <span className="text-sm text-slate-400">{formatSize(acc.accountSize)} {acc.label}</span>
+                    )}
                     <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${statusInfo.color}`}>{statusInfo.text}</span>
-                    <span className="text-xs text-slate-500">{acc.payoutsCompleted}/6 payouts</span>
+                    <span className="text-xs text-slate-500">
+                      {acc.rules ? `${acc.payoutsCompleted} payout${acc.payoutsCompleted === 1 ? '' : 's'}` : `${acc.payoutsCompleted}/6 payouts`}
+                    </span>
                   </div>
                   {!readOnly && (
                   <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
@@ -374,7 +450,7 @@ export default function ApexAccountsPage() {
                         Reactivate
                       </button>
                     )}
-                    <button onClick={() => startEdit(acc.id)} className="p-1 text-slate-500 hover:text-blue-400">
+                    <button onClick={() => openEdit(acc)} className="p-1 text-slate-500 hover:text-blue-400">
                       <Edit2 size={14} />
                     </button>
                     <button
@@ -390,6 +466,18 @@ export default function ApexAccountsPage() {
             })}
           </div>
         </div>
+      )}
+
+      {detailFirm && tracked.get(detailFirm.id) && (
+        <FirmAccountDetail
+          key={detailFirm.id}
+          account={detailFirm}
+          tracked={tracked.get(detailFirm.id)!}
+          open
+          onOpenChange={open => { if (!open) setDetailFirmId(null); }}
+          onEdit={() => openEdit(detailFirm)}
+          readOnly={readOnly}
+        />
       )}
 
       {/* Detail Modal */}

@@ -2,12 +2,16 @@ import { createContext, useContext, type ReactNode, useCallback } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import type { ApexAccount, ApexAccountFormData } from '../types/apex-account';
 import { APEX_ACCOUNT_CONFIGS } from '../types/apex-account';
+import { legacyFieldsFor, type FirmAccountFields } from '../utils/funded-account-fields';
 import { useSupabaseList } from '../hooks/useSupabaseList';
 
 interface ApexAccountContextValue {
   accounts: ApexAccount[];
   loading: boolean;
   addAccount: (data: ApexAccountFormData) => ApexAccount;
+  addFirmAccount: (fields: FirmAccountFields) => ApexAccount;
+  /** Saves firm-rule fields and keeps the original Apex fields in step with them. */
+  updateFirmAccount: (id: string, fields: Partial<FirmAccountFields> & Partial<Pick<ApexAccount, 'status' | 'passedOn'>>) => void;
   updateAccount: (id: string, updates: Partial<ApexAccount>) => void;
   deleteAccount: (id: string) => void;
   recordPayout: (id: string, amount: number) => void;
@@ -43,6 +47,32 @@ export function ApexAccountProvider({ children }: { children: ReactNode }) {
     return account;
   }, [setAccounts]);
 
+  const addFirmAccount = useCallback((fields: FirmAccountFields): ApexAccount => {
+    const now = new Date().toISOString();
+    const account: ApexAccount = {
+      id: uuidv4(),
+      drawdownType: fields.rules?.funded.drawdown.type === 'intraday_trailing' ? 'intraday' : 'eod',
+      ruleSet: 'apex3',
+      status: 'active',
+      createdAt: now,
+      updatedAt: now,
+      ...fields,
+      ...legacyFieldsFor(fields),
+    };
+    setAccounts(prev => [account, ...prev]);
+    return account;
+  }, [setAccounts]);
+
+  const updateFirmAccount = useCallback((id: string, fields: Partial<FirmAccountFields> & Partial<Pick<ApexAccount, 'status' | 'passedOn'>>) => {
+    setAccounts(prev =>
+      prev.map(a => {
+        if (a.id !== id) return a;
+        const next = { ...a, ...fields };
+        return { ...next, ...legacyFieldsFor(next), updatedAt: new Date().toISOString() };
+      })
+    );
+  }, [setAccounts]);
+
   const updateAccount = useCallback((id: string, updates: Partial<ApexAccount>) => {
     setAccounts(prev =>
       prev.map(a =>
@@ -70,7 +100,7 @@ export function ApexAccountProvider({ children }: { children: ReactNode }) {
   }, [setAccounts]);
 
   return (
-    <ApexAccountContext.Provider value={{ accounts, loading, addAccount, updateAccount, deleteAccount, recordPayout }}>
+    <ApexAccountContext.Provider value={{ accounts, loading, addAccount, addFirmAccount, updateFirmAccount, updateAccount, deleteAccount, recordPayout }}>
       {children}
     </ApexAccountContext.Provider>
   );

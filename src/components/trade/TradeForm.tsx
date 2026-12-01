@@ -67,6 +67,10 @@ export default function TradeForm({ initialData, onSubmit, submitLabel = 'Save T
   const activeAccounts = useMemo(() => accounts.filter(a => a.status === 'active'), [accounts]);
   const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>(initialData?.accountIds ?? []);
 
+  // Exact $ per account, only used when copy trading on 2+ accounts at different sizes
+  const [accountPL, setAccountPL] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(initialData?.accountPL ?? {}).map(([id, v]) => [id, String(v)])));
+
   const toggleAccountId = (id: string) => {
     setSelectedAccountIds(prev =>
       prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
@@ -128,6 +132,7 @@ export default function TradeForm({ initialData, onSubmit, submitLabel = 'Save T
       customFields: form.customFields || {},
       returnedToBE: form.returnedToBE,
       accountIds: !form.potential && selectedAccountIds.length > 0 ? selectedAccountIds : undefined,
+      accountPL: form.potential || selectedAccountIds.length < 2 ? undefined : exactAccountPL(accountPL, selectedAccountIds),
       sessionId: form.sessionId,
       potential: form.potential || undefined,
       potentialReason: form.potential ? form.potentialReason : undefined,
@@ -243,6 +248,28 @@ export default function TradeForm({ initialData, onSubmit, submitLabel = 'Save T
               );
             })}
           </div>
+          {selectedAccountIds.length > 1 && (
+            <div className="pt-2 space-y-1">
+              <p className="text-xs text-slate-500">
+                $ on each account (optional): leave blank to use this trade's result × the account's copy size.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {activeAccounts.filter(a => selectedAccountIds.includes(a.id)).map(acc => (
+                  <label key={acc.id} className="flex items-center gap-1.5 text-xs text-slate-400">
+                    {acc.label}
+                    <input
+                      type="number"
+                      step="any"
+                      value={accountPL[acc.id] ?? ''}
+                      onChange={e => setAccountPL(prev => ({ ...prev, [acc.id]: e.target.value }))}
+                      placeholder={computed ? String(Math.round(computed.dollarPL * (acc.copySize ?? 1) * 100) / 100) : ''}
+                      className="w-24 px-2 py-1 bg-slate-800 border border-slate-600 rounded-lg text-xs font-mono text-slate-50 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -520,4 +547,14 @@ export default function TradeForm({ initialData, onSubmit, submitLabel = 'Save T
       </div>
     </form>
   );
+}
+
+/** Typed per-account amounts for the ticked accounts; blanks are left out. */
+function exactAccountPL(values: Record<string, string>, ids: string[]): Record<string, number> | undefined {
+  const out: Record<string, number> = {};
+  for (const id of ids) {
+    const v = values[id];
+    if (v !== undefined && v.trim() !== '' && Number.isFinite(Number(v))) out[id] = Number(v);
+  }
+  return Object.keys(out).length ? out : undefined;
 }

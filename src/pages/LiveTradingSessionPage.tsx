@@ -65,7 +65,7 @@ const TABS: { key: Tab; label: string; icon: typeof BarChart3 }[] = [
 export default function LiveTradingSessionPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const { readOnly } = useView();
-  const { getSession, updateSession, loading } = useLiveSession();
+  const { sessions: liveSessions, getSession, updateSession, loading } = useLiveSession();
   const { trades, allTrades, addTrade } = useTrades();
   const { accounts } = useApexAccounts();
 
@@ -167,10 +167,11 @@ export default function LiveTradingSessionPage() {
 
     if (trade.accountIds?.length) {
       const updatedTrades = [trade, ...trades];
+      const liveSessionIds = new Set(liveSessions.map(s => s.id));
       for (const accId of trade.accountIds) {
-        const account = accounts.find(a => a.id === accId && a.status === 'active');
+        const account = accounts.find(a => a.id === accId && a.status === 'active' && !a.rules);
         if (!account) continue;
-        const cycle = computeCurrentCycle(account, updatedTrades);
+        const cycle = computeCurrentCycle(account, updatedTrades, liveSessionIds);
         const result = checkEligibility(cycle, account);
         if (result.eligible) {
           const sizeLabel = account.accountSize >= 1000 ? `${account.accountSize / 1000}K` : account.accountSize;

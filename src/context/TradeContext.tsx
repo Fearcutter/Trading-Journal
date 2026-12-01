@@ -79,6 +79,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       afterBeOutcome: data.afterBeOutcome,
       overlap: data.overlap,
       accountIds: data.accountIds?.length ? data.accountIds : undefined,
+      accountPL: data.accountPL && Object.keys(data.accountPL).length ? data.accountPL : undefined,
       sessionId: data.sessionId || undefined,
       potential: data.potential || undefined,
       potentialReason: data.potential ? data.potentialReason : undefined,

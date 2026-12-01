@@ -63,6 +63,7 @@ export default function TradeDetailPage() {
       returnedToBE: data.returnedToBE,
       overlap: data.overlap,
       accountIds: data.accountIds,
+      accountPL: data.accountPL && Object.keys(data.accountPL).length ? data.accountPL : undefined,
       potential: data.potential,
       potentialReason: data.potentialReason,
       additionalScreenshots: data.additionalScreenshots?.length ? data.additionalScreenshots : undefined,
@@ -138,6 +139,7 @@ export default function TradeDetailPage() {
             sessionId: trade.sessionId,
             customFields: trade.customFields,
             accountIds: trade.accountIds,
+            accountPL: trade.accountPL,
             potential: trade.potential,
             potentialReason: trade.potentialReason && potentialReasonLabel(trade.potentialReason),
           }}
