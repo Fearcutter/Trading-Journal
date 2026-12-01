@@ -68,3 +68,24 @@ describe('forecast from today', () => {
     }
   });
 });
+
+describe('scorecard', () => {
+  it('counts real pass, payout and blown rates only for settled accounts', async () => {
+    const { realResults } = await import('./funded-scorecard');
+    const list: ApexAccount[] = [
+      account('F', { id: 'a', stage: 'eval', status: 'blown', fees: [{ id: 'f', date: '2026-11-01', kind: 'eval', amount: 100 }] }),
+      account('F', { id: 'b', stage: 'eval', status: 'active' }),
+      account('F', { id: 'c', passedOn: '2026-11-01', payouts: [{ id: 'p', date: '2026-11-10', gross: 1000 }] }),
+      account('F', { id: 'd', passedOn: '2026-11-01', status: 'blown' }),
+      account('F', { id: 'e' }),
+    ];
+    const r = realResults(list, new Map());
+    expect(r.evalPass).toMatchObject({ k: 2, n: 3 });
+    expect(r.evalsPending).toBe(1);
+    expect(r.firstPayout).toMatchObject({ k: 1, n: 2 });
+    expect(r.blownBeforePayout).toMatchObject({ k: 1, n: 2 });
+    expect(r.fundedPending).toBe(1);
+    // 1,000 × 90% kept − 100 fees, over 5 accounts
+    expect(r.netPerAccount).toBeCloseTo(160);
+  });
+});

@@ -10,6 +10,7 @@ import ApexPasswordGate, { ApexLockControls } from '../components/apex/ApexPassw
 import FirmAccountForm from '../components/funded/FirmAccountForm';
 import FirmAccountCard from '../components/funded/FirmAccountCard';
 import FirmAccountDetail from '../components/funded/FirmAccountDetail';
+import FundedScorecard from '../components/funded/FundedScorecard';
 import { useLiveSession } from '../context/LiveSessionContext';
 import { trackAccount, type TrackedAccount } from '../utils/funded-tracker';
 import type { ApexAccount } from '../types/apex-account';
@@ -420,6 +421,8 @@ export default function ApexAccountsPage() {
           </div>
         </Card>
       )}
+
+      <FundedScorecard accounts={accounts} tracked={tracked} trades={trades} liveSessionIds={liveIds} />
 
       {/* Inactive accounts */}
       {inactiveAccounts.length > 0 && (
