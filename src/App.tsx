@@ -32,6 +32,7 @@ import BacktestSessionPage from './pages/BacktestSessionPage';
 import BacktestFolderPage from './pages/BacktestFolderPage';
 import HabitsPage from './pages/HabitsPage';
 import ApexAccountsPage from './pages/ApexAccountsPage';
+import BusinessPage from './pages/BusinessPage';
 import PropFirmEVPage from './pages/PropFirmEVPage';
 import RiskOfRuinPage from './pages/RiskOfRuinPage';
 
@@ -103,6 +104,7 @@ function AuthGate() {
                 <Route path="/backtesting/folder/:folderId" element={<BacktestFolderPage />} />
                 <Route path="/backtesting/:sessionId" element={<BacktestSessionPage />} />
                 <Route path="/apex-accounts" element={<ApexAccountsPage />} />
+                <Route path="/business" element={<BusinessPage />} />
                 <Route path="/prop-ev" element={<PropFirmEVPage />} />
                 <Route path="/ror-sim" element={<RiskOfRuinPage />} />
                 <Route path="/settings" element={<SettingsPage />} />

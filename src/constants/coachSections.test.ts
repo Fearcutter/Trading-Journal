@@ -43,6 +43,7 @@ describe('canViewPath', () => {
   it('coach cannot view never-shareable pages even with everything shared', () => {
     expect(canViewPath('/analytics', 'coach', SECTION_KEYS)).toBe(false);
     expect(canViewPath('/settings', 'coach', SECTION_KEYS)).toBe(false);
+    expect(canViewPath('/business', 'coach', SECTION_KEYS)).toBe(false);
   });
 });
 
