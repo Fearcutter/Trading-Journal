@@ -6,6 +6,7 @@ import Button from '../ui/Button';
 import SetupEditor from '../ror-sim/SetupEditor';
 import { Field, Num, fieldCls } from '../ror-sim/fields';
 import { useFirmChoices } from './useFirmChoices';
+import AccountPlanEditor from './AccountPlanEditor';
 import { money } from '../../utils/ror-sim/format';
 import type { AccountPlan, AccountStage, ApexAccount, FeeEntry, PayoutEntry } from '../../types/apex-account';
 import { planFromSimulator, simulatorPlans } from '../../utils/funded-plan';
@@ -144,7 +145,7 @@ export default function FirmAccountForm({ existing, onSave, onCancel }: {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <Field label="Trading plan" hint="Strategies as set on the Risk of Ruin & EV page. A copy is kept with this account.">
+            <Field label="Trading plan" hint="Starts from the Risk of Ruin & EV page. Set this account's own sizes below.">
               <select
                 className={fieldCls}
                 value={plan?.strategy.id ?? ''}
@@ -161,6 +162,7 @@ export default function FirmAccountForm({ existing, onSave, onCancel }: {
               </div>
             )}
           </div>
+          {plan && <AccountPlanEditor plan={plan} onChange={setPlan} setup={rules} />}
 
           <label className="flex items-center gap-2 text-sm text-slate-300">
             <input type="checkbox" checked={midway} onChange={e => setMidway(e.target.checked)} className="rounded border-slate-600 bg-slate-800" />
