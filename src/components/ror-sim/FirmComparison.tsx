@@ -17,21 +17,16 @@ interface Saved {
   ticked: string[];
   /** Your own max target per trade, by plan. */
   targets: Record<string, number>;
-  /** What you actually pay for the evaluation (or the account, if instant), by plan. */
+  /** What you actually pay, by row (plan, or plan@version). */
   prices: Record<string, number>;
   /** The firm's real contract limit, by plan. */
   contracts: Record<string, number>;
   /** Money you're willing to spend on accounts. Missing = the simulator's budget below. */
   budget?: number;
   sort: SortKey;
-  /** Best-day rule you want to try instead of the firm's, by plan (%). 0 = no rule. */
-  evalBest: Record<string, number>;
-  fundedBest: Record<string, number>;
-  /** Extra copies of a plan, to compare it against itself with different numbers. */
-  copies: { id: string; of: string }[];
+  /** Evaluation best-day rules to run every plan at (%). 0 = no rule. Empty = each firm's own rule. */
+  versions: number[];
 }
-
-type OwnField = 'targets' | 'prices' | 'contracts' | 'evalBest' | 'fundedBest';
 
 type SortKey = 'perAccount' | 'perMonth' | 'budget' | 'fromBudget';
 const SORTS: { key: SortKey; label: string }[] = [
@@ -42,7 +37,7 @@ const SORTS: { key: SortKey; label: string }[] = [
 ];
 
 function load(): Saved {
-  const base: Saved = { ticked: [], targets: {}, prices: {}, contracts: {}, sort: 'perAccount', evalBest: {}, fundedBest: {}, copies: [] };
+  const base: Saved = { ticked: [], targets: {}, prices: {}, contracts: {}, sort: 'perAccount', versions: [] };
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) return { ...base, ...JSON.parse(raw) };
@@ -50,34 +45,25 @@ function load(): Saved {
   return base;
 }
 
-/** The plan's rules with your own price, contract limit and best-day rules. */
-function withEdits(c: FirmChoice, saved: Saved): SimSetup {
-  const s = c.setup;
-  const price = saved.prices[c.id];
-  const contracts = saved.contracts[c.id];
-  const evalBest = saved.evalBest[c.id];
-  const fundedBest = saved.fundedBest[c.id];
+/** One line of the comparison: a plan, at one evaluation best-day rule (null = the firm's own). */
+interface Line { key: string; plan: FirmChoice; version: number | null }
+
+const lineKey = (planId: string, version: number | null) => (version === null ? planId : `${planId}@${version}`);
+const bestText = (pct: number | null) => (pct === null ? 'none' : `${pct}%`);
+
+/** The plan's rules with your price, contract limit and this line's best-day rule. */
+function setupFor(line: Line, saved: Saved): SimSetup {
+  const s = line.plan.setup;
+  const price = saved.prices[line.key];
   return {
     ...s,
     eval: {
       ...s.eval,
       ...(price !== undefined ? { fee: price, resetFee: price } : {}),
-      ...(evalBest !== undefined ? { consistencyPct: evalBest || null } : {}),
+      ...(line.version !== null ? { consistencyPct: line.version || null } : {}),
     },
-    funded: fundedBest !== undefined ? { ...s.funded, consistencyPct: fundedBest || null } : s.funded,
-    maxContracts: contracts ?? s.maxContracts,
+    maxContracts: saved.contracts[line.plan.id] ?? s.maxContracts,
   };
-}
-
-const bestText = (pct: number | null) => (pct === null ? 'none' : `${pct}%`);
-
-/** The plan's name, with the best-day rules you changed. */
-function labelFor(c: FirmChoice, saved: Saved): string {
-  const changed: string[] = [];
-  const e = saved.evalBest[c.id], f = saved.fundedBest[c.id];
-  if (e !== undefined) changed.push(`eval best day ${bestText(e || null)}`);
-  if (f !== undefined) changed.push(`funded best day ${bestText(f || null)}`);
-  return changed.length ? `${c.label} · ${changed.join(', ')}` : c.label;
 }
 
 /** Numbers for one row, worked out from the simulation. */
@@ -107,6 +93,7 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [ranWith, setRanWith] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const [newVersion, setNewVersion] = useState<number | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const requestRef = useRef(0);
   useEffect(() => () => workerRef.current?.terminate(), []);
@@ -119,36 +106,30 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
   const toggle = (id: string) => setSaved({
     ...saved, ticked: saved.ticked.includes(id) ? saved.ticked.filter(x => x !== id) : [...saved.ticked, id],
   });
-  /** Set or clear one plan's own number. */
-  const setOwn = (field: OwnField, id: string, v: number | null) => {
+  /** Set or clear one number of your own. A price of $0 is a real choice; a target or contract limit of 0 isn't. */
+  const setOwn = (field: 'targets' | 'prices' | 'contracts', key: string, v: number | null) => {
     const map = { ...saved[field] };
-    // A price of $0 or a best-day rule of 0 (none) is a real choice; a target or contract limit of 0 isn't
-    const zeroOk = field === 'prices' || field === 'evalBest' || field === 'fundedBest';
-    if (v === null || (!zeroOk && !v)) delete map[id]; else map[id] = v;
+    if (v === null || (field !== 'prices' && !v)) delete map[key]; else map[key] = v;
     setSaved({ ...saved, [field]: map });
   };
-  const addCopy = (of: string) => setSaved({ ...saved, copies: [...saved.copies, { id: `copy:${Date.now().toString(36)}`, of }] });
-  const removeCopy = (id: string) => {
-    const next: Saved = { ...saved, copies: saved.copies.filter(c => c.id !== id) };
-    for (const f of ['targets', 'prices', 'contracts', 'evalBest', 'fundedBest'] as const) {
-      const map = { ...next[f] };
-      delete map[id];
-      next[f] = map;
-    }
-    setSaved(next);
+  const addVersion = () => {
+    if (newVersion === null || newVersion > 100 || saved.versions.includes(newVersion)) return;
+    setSaved({ ...saved, versions: [...saved.versions, newVersion].sort((a, b) => a - b) });
+    setNewVersion(null);
   };
+  const removeVersion = (v: number) => setSaved({ ...saved, versions: saved.versions.filter(x => x !== v) });
 
   const byFirm = useMemo(() => {
     const out = new Map<string, FirmChoice[]>();
     for (const c of choices) out.set(c.firm, [...(out.get(c.firm) ?? []), c]);
     return [...out.entries()];
   }, [choices]);
-  // Ticked plans, each followed by its copies
-  const ticked = choices.filter(c => saved.ticked.includes(c.id)).flatMap(c => [
-    c,
-    ...saved.copies.filter(x => x.of === c.id).map((x, i): FirmChoice => ({ ...c, id: x.id, label: `${c.label} (copy ${i + 1})` })),
-  ]);
-  const items = ticked.map(c => ({ key: c.id, setup: withEdits(c, saved), maxTarget: saved.targets[c.id] ?? null }));
+  const ticked = choices.filter(c => saved.ticked.includes(c.id));
+  const versions: (number | null)[] = saved.versions.length ? saved.versions : [null];
+  // Instant plans have no evaluation, so they run once
+  const versionsFor = (plan: FirmChoice) => (plan.setup.instant ? [null] : versions);
+  const lines: Line[] = ticked.flatMap(plan => versionsFor(plan).map(version => ({ key: lineKey(plan.id, version), plan, version })));
+  const items = lines.map(l => ({ key: l.key, setup: setupFor(l, saved), maxTarget: saved.targets[l.plan.id] ?? null }));
   const runKey = JSON.stringify({ items, riskPerContract, runs, seed, budget });
   const stale = ranWith !== null && ranWith !== runKey;
 
@@ -171,16 +152,20 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
     worker.postMessage({ requestId, riskPerContract, runs, seed, budget, items } satisfies CompareRequest);
   };
 
-  const results = items
-    .map(item => ({ choice: ticked.find(c => c.id === item.key)!, setup: item.setup, row: rows[item.key] }))
-    .filter((x): x is { choice: FirmChoice; setup: SimSetup; row: CompareRow } => !!x.row)
-    .map(x => ({ ...x, f: figures(x.row.result, x.setup) }))
-    .sort((a, b) => {
-      if (saved.sort === 'perMonth') return b.f.perMonth - a.f.perMonth;
-      if (saved.sort === 'fromBudget') return (b.row.budget?.mean ?? -Infinity) - (a.row.budget?.mean ?? -Infinity);
-      if (saved.sort === 'budget') return a.row.result.untilPayout.budgetRuin.p - b.row.result.untilPayout.budgetRuin.p;
-      return b.row.result.money.perEval.mean - a.row.result.money.perEval.mean;
-    });
+  const score = (x: { row: CompareRow; f: ReturnType<typeof figures> }) => {
+    if (saved.sort === 'perMonth') return x.f.perMonth;
+    if (saved.sort === 'fromBudget') return x.row.budget?.mean ?? -Infinity;
+    if (saved.sort === 'budget') return -x.row.result.untilPayout.budgetRuin.p;
+    return x.row.result.money.perEval.mean;
+  };
+  const done = lines
+    .map((line, i) => ({ line, i, setup: items[i].setup, row: rows[line.key] }))
+    .filter((x): x is { line: Line; i: number; setup: SimSetup; row: CompareRow } => !!x.row)
+    .map(x => ({ ...x, f: figures(x.row.result, x.setup) }));
+  // Plans ranked by their best version; each plan's versions stay together, in rule order
+  const best = new Map<string, number>();
+  for (const x of done) best.set(x.line.plan.id, Math.max(best.get(x.line.plan.id) ?? -Infinity, score(x)));
+  const results = [...done].sort((a, b) => (best.get(b.line.plan.id)! - best.get(a.line.plan.id)!) || a.i - b.i);
 
   const cell = 'py-2 pr-3 font-mono';
   return (
@@ -217,70 +202,83 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
       </div>
 
       {ticked.length > 0 && (
-        <div className="space-y-1">
-          <p className="text-xs text-slate-500">Your numbers for each plan. Empty boxes use the firm's own numbers (shown faintly), the estimated contract limit, and the biggest target the rules allow.
-            Copy a plan to compare it against itself, for example the same account with a 40% and a 50% best-day rule. For a best-day rule, 0 means no rule.</p>
-          <div className="overflow-x-auto">
-            <table className="text-sm">
-              <thead>
-                <tr className="text-left text-xs text-slate-500">
-                  <th className="py-1 pr-3 font-medium">Plan</th>
-                  <th className="py-1 pr-3 font-medium">Price you pay ($)</th>
-                  <th className="py-1 pr-3 font-medium">Contract limit</th>
-                  <th className="py-1 pr-3 font-medium">Max target per trade ($)</th>
-                  <th className="py-1 pr-3 font-medium">Best-day rule, eval (%)</th>
-                  <th className="py-1 pr-3 font-medium">Best-day rule, funded (%)</th>
-                  <th className="py-1 pr-3 font-medium" />
-                </tr>
-              </thead>
-              <tbody>
-                {ticked.map(c => (
-                  <tr key={c.id}>
-                    <td className="py-1 pr-3 text-slate-300">{labelFor(c, saved)}</td>
-                    <td className="py-1 pr-3">
-                      <NumberInput
-                        className={`${fieldCls} w-28`} value={saved.prices[c.id] ?? null} minValue={0}
-                        placeholder={`${money(c.setup.eval.fee)}${c.setup.eval.billing === 'monthly' ? '/mo' : ''}`}
-                        onChange={v => setOwn('prices', c.id, v)}
-                      />
-                    </td>
-                    <td className="py-1 pr-3">
-                      <NumberInput
-                        className={`${fieldCls} w-24`} value={saved.contracts[c.id] ?? null} minValue={1} integer
-                        placeholder={`${c.setup.maxContracts}${c.group === 'Prop Firm EV' ? ' (est.)' : ''}`}
-                        onChange={v => setOwn('contracts', c.id, v)}
-                      />
-                    </td>
-                    <td className="py-1 pr-3">
-                      <NumberInput
-                        className={`${fieldCls} w-28`} value={saved.targets[c.id] ?? null} minValue={0}
-                        placeholder="Rules decide"
-                        onChange={v => setOwn('targets', c.id, v)}
-                      />
-                    </td>
-                    <td className="py-1 pr-3">
-                      <NumberInput
-                        className={`${fieldCls} w-24`} value={saved.evalBest[c.id] ?? null} minValue={0}
-                        placeholder={bestText(c.setup.eval.consistencyPct)}
-                        onChange={v => setOwn('evalBest', c.id, v)}
-                      />
-                    </td>
-                    <td className="py-1 pr-3">
-                      <NumberInput
-                        className={`${fieldCls} w-24`} value={saved.fundedBest[c.id] ?? null} minValue={0}
-                        placeholder={bestText(c.setup.funded.consistencyPct)}
-                        onChange={v => setOwn('fundedBest', c.id, v)}
-                      />
-                    </td>
-                    <td className="py-1 pr-3 whitespace-nowrap">
-                      {c.id.startsWith('copy:')
-                        ? <button type="button" onClick={() => removeCopy(c.id)} className="text-xs text-rose-400 hover:text-rose-300">Remove</button>
-                        : <button type="button" onClick={() => addCopy(c.id)} className="text-xs text-blue-400 hover:text-blue-300">Copy</button>}
-                    </td>
+        <div className="space-y-3">
+          <div className="space-y-1">
+            <p className="text-xs text-slate-400">Evaluation best-day rules to compare</p>
+            <div className="flex items-center gap-2 flex-wrap">
+              {saved.versions.map(v => (
+                <span key={v} className="flex items-center gap-1 rounded-lg bg-slate-700 px-2 py-1 text-sm text-slate-200">
+                  {bestText(v || null)}
+                  <button type="button" onClick={() => removeVersion(v)} className="text-slate-400 hover:text-rose-300" aria-label={`Remove ${v}%`}>×</button>
+                </span>
+              ))}
+              <NumberInput
+                className={`${fieldCls} w-24`} value={newVersion} minValue={0} integer placeholder="e.g. 50"
+                onChange={setNewVersion}
+                onKeyDown={e => { if (e.key === 'Enter') addVersion(); }}
+              />
+              <Button size="sm" variant="secondary" onClick={addVersion} disabled={newVersion === null}>Add</Button>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              {saved.versions.length
+                ? 'Every ticked plan runs once at each of these, and each gets its own price below.'
+                : "None added: each plan runs at the firm's own rule. Add 40 and 50 to run every plan at both."} 0 = no rule.
+            </p>
+          </div>
+
+          <div className="space-y-1">
+            <p className="text-xs text-slate-500">Your numbers for each plan. Empty boxes use the firm's own numbers (shown faintly), the estimated contract limit, and the biggest target the rules allow.</p>
+            <div className="overflow-x-auto">
+              <table className="text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-slate-500">
+                    <th className="py-1 pr-3 font-medium">Plan</th>
+                    {versions.map(v => (
+                      <th key={v ?? 'own'} className="py-1 pr-3 font-medium">{v === null ? 'Price you pay ($)' : `Price at ${bestText(v || null)} ($)`}</th>
+                    ))}
+                    <th className="py-1 pr-3 font-medium">Contract limit</th>
+                    <th className="py-1 pr-3 font-medium">Max target per trade ($)</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {ticked.map(c => (
+                    <tr key={c.id}>
+                      <td className="py-1 pr-3 text-slate-300">
+                        {c.label}
+                        {saved.versions.length > 0 && <span className="text-xs text-slate-500"> (firm's rule {bestText(c.setup.eval.consistencyPct)})</span>}
+                      </td>
+                      {versions.map((v, i) => {
+                        const key = lineKey(c.id, c.setup.instant ? null : v);
+                        if (c.setup.instant && i > 0) return <td key={`${c.id}-${i}`} className="py-1 pr-3 text-xs text-slate-500">no eval</td>;
+                        return (
+                          <td key={key} className="py-1 pr-3">
+                            <NumberInput
+                              className={`${fieldCls} w-28`} value={saved.prices[key] ?? null} minValue={0}
+                              placeholder={`${money(c.setup.eval.fee)}${c.setup.eval.billing === 'monthly' ? '/mo' : ''}`}
+                              onChange={p => setOwn('prices', key, p)}
+                            />
+                          </td>
+                        );
+                      })}
+                      <td className="py-1 pr-3">
+                        <NumberInput
+                          className={`${fieldCls} w-24`} value={saved.contracts[c.id] ?? null} minValue={1} integer
+                          placeholder={`${c.setup.maxContracts}${c.group === 'Prop Firm EV' ? ' (est.)' : ''}`}
+                          onChange={v => setOwn('contracts', c.id, v)}
+                        />
+                      </td>
+                      <td className="py-1 pr-3">
+                        <NumberInput
+                          className={`${fieldCls} w-28`} value={saved.targets[c.id] ?? null} minValue={0}
+                          placeholder="Rules decide"
+                          onChange={v => setOwn('targets', c.id, v)}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -295,7 +293,7 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
         </label>
         <Button onClick={run} disabled={progress !== null || ticked.length === 0}>
           {progress ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
-          {progress ? `Running… ${progress.done} of ${progress.total}` : `Compare ${ticked.length} plan${ticked.length === 1 ? '' : 's'}`}
+          {progress ? `Running… ${progress.done} of ${progress.total}` : `Compare ${lines.length} line${lines.length === 1 ? '' : 's'}`}
         </Button>
         <span className="text-xs text-slate-500 pb-2">{runs.toLocaleString()} accounts each, seed {seed} (set below).</span>
         {stale && !progress && <span className="text-xs text-amber-300 pb-2">Changed since the last run: run again to update.</span>}
@@ -314,6 +312,7 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
               <thead>
                 <tr className="border-b border-slate-700 text-left text-xs text-slate-500">
                   <th className="py-2 pr-3 font-medium">Plan</th>
+                  <th className="py-2 pr-3 font-medium">Eval best day</th>
                   <th className="py-2 pr-3 font-medium">Price</th>
                   <th className="py-2 pr-3 font-medium">Pass eval</th>
                   <th className="py-2 pr-3 font-medium">At least 1 payout</th>
@@ -329,27 +328,30 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
                 </tr>
               </thead>
               <tbody>
-                {results.map(({ choice, setup: s, row, f }) => {
+                {results.map(({ line, setup: s, row, f }, idx) => {
+                  const choice = line.plan;
+                  const first = idx === 0 || results[idx - 1].line.plan.id !== choice.id;
                   const r = row.result;
-                  const isOpen = open.has(choice.id);
+                  const isOpen = open.has(line.key);
                   const allWin = row.path.reduce((x, st) => x * st.p, 1);
                   const verify = [...s.verify, ...(choice.group === 'Prop Firm EV' && saved.contracts[choice.id] === undefined ? ['Contract limit (estimated)'] : [])];
                   const ruin = r.untilPayout.budgetRuin.p;
                   return (
-                    <Fragment key={choice.id}>
+                    <Fragment key={line.key}>
                       <tr
-                        onClick={() => setOpen(prev => { const next = new Set(prev); if (isOpen) next.delete(choice.id); else next.add(choice.id); return next; })}
-                        className="border-b border-slate-800 cursor-pointer hover:bg-slate-800/50"
+                        onClick={() => setOpen(prev => { const next = new Set(prev); if (isOpen) next.delete(line.key); else next.add(line.key); return next; })}
+                        className={`cursor-pointer hover:bg-slate-800/50 ${first ? 'border-t border-slate-700' : ''}`}
                       >
                         <td className="py-2 pr-3 text-slate-200">
                           <span className="flex items-center gap-1">
                             {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                            {labelFor(choice, saved)}
-                            {verify.length > 0 && (
+                            {first && choice.label}
+                            {first && verify.length > 0 && (
                               <span title={`Still to confirm:\n${[...new Set(verify)].join('\n')}`}><AlertTriangle size={12} className="text-amber-400" /></span>
                             )}
                           </span>
                         </td>
+                        <td className={cell}>{s.instant ? 'No eval' : bestText(s.eval.consistencyPct)}</td>
                         <td className={cell}>{money(s.eval.fee)}{s.eval.billing === 'monthly' ? '/mo' : ''}{s.funded.activationFee > 0 ? ` + ${money(s.funded.activationFee)}` : ''}</td>
                         <td className={cell}>{s.instant ? 'Instant' : pct(f.pass)}</td>
                         <td className={cell}>{pct(r.funded.atLeast[0].p)}</td>
@@ -365,7 +367,7 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
                       </tr>
                       {isOpen && (
                         <tr className="border-b border-slate-800 bg-slate-900/40">
-                          <td colSpan={13} className="p-3 space-y-3">
+                          <td colSpan={14} className="p-3 space-y-3">
                             <div className="flex gap-6 flex-wrap text-xs text-slate-400">
                               <span>Avg payouts per account: <span className="font-mono text-slate-200">{(r.funded.avgPayouts * f.pass).toFixed(2)}</span></span>
                               <span>Back per $1 of fees: <span className="font-mono text-slate-200">${r.money.perDollar.toFixed(2)}</span></span>
