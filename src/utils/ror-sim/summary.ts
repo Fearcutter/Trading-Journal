@@ -62,6 +62,8 @@ export interface StrategyResult {
     /** Fees spent per payout received. */
     costPerPayout: number | null;
     avgFees: number;
+    /** Trading days per account bought, evaluation and funded, until it ends. */
+    avgDays: number;
     p10: number;
     p50: number;
     p90: number;
@@ -107,7 +109,7 @@ export function summarize(inp: SimInputs, strategy: Strategy, evalPlan: TradePla
   const nets = new Float64Array(n);
   let passed = 0, failed = 0, unfinishedEval = 0, evalTrades = 0, evalDays = 0;
   let blown = 0, blownBefore = 0, finished = 0, unfinishedFunded = 0;
-  let gapDays = 0, gapTrades = 0, gaps = 0;
+  let gapDays = 0, gapTrades = 0, gaps = 0, days = 0;
   let payoutCount = 0, gross = 0, kept = 0, fees = 0, firstTrades = 0, firstDays = 0, withFirst = 0, noPayout = 0;
   const atLeast = new Array(PAYOUT_LEVELS).fill(0);
   const after: { n: number; balance: number; room: number }[] = [];
@@ -116,6 +118,7 @@ export function summarize(inp: SimInputs, strategy: Strategy, evalPlan: TradePla
     const life = simulateLifecycle(setup, odds, evalPlan, qualify, strategy, rand, win);
     nets[i] = life.net;
     fees += life.fees;
+    days += life.evalDays + life.fundedDays;
     if (life.payouts.length === 0) noPayout++;
     if (life.evalEnd === 'failed') { failed++; continue; }
     if (life.evalEnd === 'unfinished') { unfinishedEval++; continue; }
@@ -205,6 +208,7 @@ export function summarize(inp: SimInputs, strategy: Strategy, evalPlan: TradePla
       perDollar: fees > 0 ? kept / fees : 0,
       costPerPayout: payoutCount ? fees / payoutCount : null,
       avgFees: fees / n,
+      avgDays: days / n,
       p10: pct(0.1),
       p50: pct(0.5),
       p90: pct(0.9),
