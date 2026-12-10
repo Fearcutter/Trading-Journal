@@ -26,9 +26,10 @@ interface Saved {
   sort: SortKey;
 }
 
-type SortKey = 'perAccount' | 'perMonth' | 'budget';
+type SortKey = 'perAccount' | 'perMonth' | 'budget' | 'fromBudget';
 const SORTS: { key: SortKey; label: string }[] = [
-  { key: 'perAccount', label: 'Profit per account' },
+  { key: 'fromBudget', label: 'Net from your budget' },
+  { key: 'perAccount', label: 'Net per account' },
   { key: 'perMonth', label: 'Profit per 20 trading days' },
   { key: 'budget', label: 'Least chance of running out of budget' },
 ];
@@ -135,6 +136,7 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
     .map(x => ({ ...x, f: figures(x.row.result, x.setup) }))
     .sort((a, b) => {
       if (saved.sort === 'perMonth') return b.f.perMonth - a.f.perMonth;
+      if (saved.sort === 'fromBudget') return (b.row.budget?.mean ?? -Infinity) - (a.row.budget?.mean ?? -Infinity);
       if (saved.sort === 'budget') return a.row.result.untilPayout.budgetRuin.p - b.row.result.untilPayout.budgetRuin.p;
       return b.row.result.money.perEval.mean - a.row.result.money.perEval.mean;
     });
@@ -252,7 +254,9 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
                   <th className="py-2 pr-3 font-medium">Pass eval</th>
                   <th className="py-2 pr-3 font-medium">At least 1 payout</th>
                   <th className="py-2 pr-3 font-medium">Avg paid to you</th>
-                  <th className="py-2 pr-3 font-medium">Profit per account</th>
+                  <th className="py-2 pr-3 font-medium">Net per account</th>
+                  <th className="py-2 pr-3 font-medium">Net from {money(budget)}</th>
+                  <th className="py-2 pr-3 font-medium">Ends ahead</th>
                   <th className="py-2 pr-3 font-medium">Break-even price</th>
                   <th className="py-2 pr-3 font-medium">Days to 1st payout</th>
                   <th className="py-2 pr-3 font-medium">Profit per 20 days</th>
@@ -287,6 +291,8 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
                         <td className={cell}>{pct(r.funded.atLeast[0].p)}</td>
                         <td className={cell}>{money(f.kept)}</td>
                         <td className={`${cell} font-semibold ${r.money.perEval.mean >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{money(r.money.perEval.mean)}</td>
+                        <td className={`${cell} font-semibold ${(row.budget?.mean ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{row.budget ? money(row.budget.mean) : "Can't afford"}</td>
+                        <td className={cell}>{row.budget ? pct(row.budget.ahead) : '—'}</td>
                         <td className={cell}>{f.breakEven === null ? '—' : f.breakEven <= 0 ? 'Never' : `${money(f.breakEven)}${s.eval.billing === 'monthly' ? '/mo' : ''}`}</td>
                         <td className={cell}>{f.toFirst === null ? '—' : Math.round(f.toFirst)}</td>
                         <td className={`${cell} ${f.perMonth >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{money(f.perMonth)}</td>
@@ -295,7 +301,7 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
                       </tr>
                       {isOpen && (
                         <tr className="border-b border-slate-800 bg-slate-900/40">
-                          <td colSpan={11} className="p-3 space-y-3">
+                          <td colSpan={13} className="p-3 space-y-3">
                             <div className="flex gap-6 flex-wrap text-xs text-slate-400">
                               <span>Avg payouts per account: <span className="font-mono text-slate-200">{(r.funded.avgPayouts * f.pass).toFixed(2)}</span></span>
                               <span>Back per $1 of fees: <span className="font-mono text-slate-200">${r.money.perDollar.toFixed(2)}</span></span>
@@ -304,6 +310,14 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
                                 <span key={l.amount}>Spend {money(l.amount)}+ before a payout: <span className="font-mono text-slate-200">{pct(l.p.p)}</span></span>
                               ))}
                             </div>
+                            {row.budget && (
+                              <p className="text-xs text-slate-400">
+                                Spending {money(budget)} on this plan buys about <span className="font-mono text-slate-200">{row.budget.avgAccounts.toFixed(1)}</span> accounts.
+                                {' '}You end <span className="font-mono text-slate-200">{money(row.budget.p50)}</span> in a typical run,
+                                {' '}<span className="font-mono text-rose-300">{money(row.budget.p10)}</span> in a bad one (1 in 10 do worse)
+                                {' '}and <span className="font-mono text-emerald-300">{money(row.budget.p90)}</span> in a good one (1 in 10 do better).
+                              </p>
+                            )}
                             <p className="text-xs text-slate-400">
                               {row.reached
                                 ? <>If every trade wins, the first payout takes {row.path.length} trade{row.path.length === 1 ? '' : 's'}. Chance of all of them winning: <span className="font-mono text-slate-200">{pct(allWin, 2)}</span>. Losses don't always end the account (the contract or daily loss limit can keep risk below the room), so the real chance of a payout is in the table.</>
@@ -344,10 +358,11 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
             </table>
           </div>
           <p className="text-[11px] text-slate-500">
-            Profit per account = payouts kept (after the split) minus every fee, averaged over every account bought, passed or not.
+            Net per account = payouts kept (after the split) minus every fee, averaged over every account bought, passed or not.
+            Net from your budget = buy accounts on this plan one after another until the next would go over budget (payouts are set aside, not spent on more accounts), then payouts kept minus everything spent. An activation fee due after a pass is paid even if it takes you slightly over budget. Ends ahead = chance that comes out above $0.
             Break-even price = the most you could pay for this plan and still come out even on average.
             Days to 1st payout = evaluation plus funded trading days, for accounts that got paid.
-            Profit per 20 days = profit per account ÷ the trading days an account lasts × 20, buying one account at a time.
+            Profit per 20 days = net per account ÷ the trading days an account lasts × 20, buying one account at a time.
             Run out of budget = chance your budget is spent (resets and new accounts included) before any account pays out.
             Click a row for more and the trade-by-trade path.
           </p>

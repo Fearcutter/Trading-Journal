@@ -5,6 +5,7 @@ import { breakEven, calibrateTheta, estimateWinRate, hitChance } from './price-p
 import { makeWinChance, runEval, runFunded, simulateLifecycle, targetBalance, tradeCost } from './engine';
 import { exactEvalPass } from './exact';
 import { allInTrade } from './all-in';
+import { allInPlans, budgetRun } from './compare';
 import { summarize } from './summary';
 import { DEFAULT_EVAL_PLAN, DEFAULT_ODDS, DEFAULT_QUALIFY, DEFAULT_STRATEGIES, LUCID_FLEX_50K } from './presets';
 import type { SimInputs, SimSetup, TradePlan } from './types';
@@ -209,5 +210,18 @@ describe('coin flip and all-in sizing', () => {
     const life = simulateLifecycle(instant, coin, onePerDay, DEFAULT_QUALIFY, g, mulberry32(1));
     expect(life.evalEnd).toBe('passed');
     expect(life.evalTrades).toBe(0);
+  });
+});
+
+describe('spending a budget on one plan', () => {
+  const coin = { ...DEFAULT_ODDS, coinFlip: true, riskPerContract: 500 };
+  const { evalPlan, strategy } = allInPlans(null);
+
+  it('never spends more than the budget, and a budget below the price buys nothing', () => {
+    expect(budgetRun(LUCID_FLEX_50K, coin, evalPlan, strategy, 100, 100, 1)).toBeNull();
+    const r = budgetRun(LUCID_FLEX_50K, coin, evalPlan, strategy, 1000, 2000, 1)!;
+    expect(r.p10).toBeGreaterThanOrEqual(-1000);
+    expect(r.avgAccounts).toBeGreaterThan(1);
+    expect(r.avgAccounts).toBeLessThanOrEqual(Math.floor(1000 / 112));
   });
 });
