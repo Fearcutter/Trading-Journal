@@ -4,6 +4,7 @@ import { SimAccount } from './account';
 import { breakEven, calibrateTheta, estimateWinRate, hitChance } from './price-path';
 import { makeWinChance, runEval, runFunded, simulateLifecycle, targetBalance, tradeCost } from './engine';
 import { exactEvalPass } from './exact';
+import { allInTrade } from './all-in';
 import { summarize } from './summary';
 import { DEFAULT_EVAL_PLAN, DEFAULT_ODDS, DEFAULT_QUALIFY, DEFAULT_STRATEGIES, LUCID_FLEX_50K } from './presets';
 import type { SimInputs, SimSetup, TradePlan } from './types';
@@ -145,5 +146,62 @@ describe('summaries', () => {
 
   it('costs scale with contracts', () => {
     expect(tradeCost(2000, { ...DEFAULT_ODDS, commissionPerContract: 4 })).toBe(16);
+  });
+});
+
+describe('coin flip and all-in sizing', () => {
+  const coin = { ...DEFAULT_ODDS, coinFlip: true, commissionPerContract: 5, riskPerContract: 500 };
+
+  it('a coin flip wins risk ÷ (risk + target), with no costs', () => {
+    const win = makeWinChance(coin);
+    expect(win({ risk: 2000, reward: 1000, winRate: 0.9 })).toBeCloseTo(2 / 3, 10);
+    expect(tradeCost(2000, coin)).toBe(0);
+  });
+
+  it('Lucid Flex 50K evaluation: risk $2,000 for $1,200, $1,200, then $600; nothing once the target is reached', () => {
+    const st = (remaining: number) => allInTrade(LUCID_FLEX_50K, coin, { stage: 'eval', room: 2000, remaining, cycleProfit: 0 });
+    expect(st(3000)).toEqual({ risk: 2000, reward: 1200 });
+    expect(st(1800)).toEqual({ risk: 2000, reward: 1200 });
+    expect(st(600)).toEqual({ risk: 2000, reward: 600 });
+    expect(st(0)).toBeNull();
+  });
+
+  it('the contract limit, the daily loss limit and your own max target cap the trade', () => {
+    const small = { ...coin, riskPerContract: 300 };
+    expect(allInTrade(LUCID_FLEX_50K, small, { stage: 'eval', room: 2000, remaining: 3000, cycleProfit: 0 })?.risk).toBe(1200);
+    const dll: SimSetup = { ...LUCID_FLEX_50K, eval: { ...LUCID_FLEX_50K.eval, dailyLossLimit: 1000 } };
+    expect(allInTrade(dll, coin, { stage: 'eval', room: 2000, remaining: 3000, cycleProfit: 0 })?.risk).toBe(1000);
+    expect(allInTrade(LUCID_FLEX_50K, coin, { stage: 'eval', room: 2000, remaining: 3000, cycleProfit: 0 }, 1000)?.reward).toBe(1000);
+  });
+
+  it('qualifying days aim for the minimum qualifying day', () => {
+    expect(allInTrade(LUCID_FLEX_50K, coin, { stage: 'qualify', room: 2000, remaining: 0, cycleProfit: 4000 })).toEqual({ risk: 2000, reward: 150 });
+  });
+
+  it('the all-in evaluation passes about as often as all three trades winning', () => {
+    const plan: TradePlan = { ...onePerDay, allIn: true };
+    const rand = mulberry32(3);
+    const ctx = { setup: LUCID_FLEX_50K, odds: coin, win: makeWinChance(coin) };
+    let passed = 0;
+    const n = 20000;
+    for (let i = 0; i < n; i++) if (runEval(ctx, plan, rand).end === 'passed') passed++;
+    const exact = (2000 / 3200) * (2000 / 3200) * (2000 / 2600);
+    expect(passed / n).toBeCloseTo(exact, 1);
+  });
+
+  it('plan G plays a funded account through to payouts', () => {
+    const g = DEFAULT_STRATEGIES.find(s => s.id === 'G')!;
+    const r = summarize(inputs({ odds: coin, evalPlan: { ...onePerDay, allIn: true }, runs: 2000 }), g);
+    expect(r.eval.pass.p).toBeGreaterThan(0.25);
+    expect(r.eval.pass.p).toBeLessThan(0.35);
+    expect(r.funded.atLeast[0].p).toBeGreaterThan(0);
+  });
+
+  it('an instant account skips the evaluation', () => {
+    const instant: SimSetup = { ...LUCID_FLEX_50K, instant: true };
+    const g = DEFAULT_STRATEGIES.find(s => s.id === 'G')!;
+    const life = simulateLifecycle(instant, coin, onePerDay, DEFAULT_QUALIFY, g, mulberry32(1));
+    expect(life.evalEnd).toBe('passed');
+    expect(life.evalTrades).toBe(0);
   });
 });

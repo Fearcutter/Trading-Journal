@@ -1,6 +1,7 @@
 import type { AccountPlan, ApexAccount } from '../types/apex-account';
 import type { TrackedAccount } from './funded-tracker';
 import { choosePlan, contractsFor } from './ror-sim/engine';
+import { allInPlan } from './ror-sim/all-in';
 import { DEFAULT_EVAL_PLAN, DEFAULT_ODDS, DEFAULT_QUALIFY, DEFAULT_STRATEGIES } from './ror-sim/presets';
 import type { Odds, Strategy, TradePlan } from './ror-sim/types';
 
@@ -60,13 +61,15 @@ export function nextTrade(account: ApexAccount, tracked: TrackedAccount): NextTr
   let trade: TradePlan;
   if (tracked.stage === 'eval') {
     phase = 'Evaluation';
-    trade = plan.evalPlan;
+    trade = plan.evalPlan.allIn
+      ? allInPlan(plan.evalPlan, rules, plan.odds, { stage: 'eval', room: tracked.room, remaining: rules.eval.profitTarget - (tracked.balance - rules.size), cycleProfit: 0 })
+      : plan.evalPlan;
   } else {
     if (tracked.finished) return null;
     const stage = tracked.balance < tracked.goalBalance - 1e-9 ? 'build' : 'qualify';
     trade = choosePlan(plan.strategy, plan.qualify, { setup: rules, odds: plan.odds }, {
       stage, room: tracked.room, remaining: tracked.goalBalance - tracked.balance,
-      payoutsTaken: tracked.payoutsTaken, cycleWins: tracked.cycleWins,
+      payoutsTaken: tracked.payoutsTaken, cycleWins: tracked.cycleWins, cycleProfit: tracked.cycleProfit,
     });
     const fixed = plan.strategy.fixed && !plan.strategy.useQualify;
     phase = fixed ? 'Same size every trade'
@@ -74,6 +77,8 @@ export function nextTrade(account: ApexAccount, tracked: TrackedAccount): NextTr
       : tracked.payoutsTaken > 0 ? `Building to payout #${tracked.payoutsTaken + 1}`
       : 'Building to the first payout';
   }
+  // All-in with nothing left to aim for (only waiting for minimum days)
+  if (trade.maxTradesPerDay === 0) phase = `${phase}: no trade needed, wait for the minimum days`;
   return {
     phase, risk: trade.risk, reward: trade.reward, contracts: contractsFor(trade.risk, plan.odds),
     maxTradesPerDay: trade.maxTradesPerDay, stopAfterWin: trade.stopAfterWin, stopAfterLoss: trade.stopAfterLoss,

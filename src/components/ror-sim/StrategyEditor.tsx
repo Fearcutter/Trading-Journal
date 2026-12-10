@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import Card from '../ui/Card';
 import PlanFields from './PlanFields';
-import { Pct, Toggle } from './fields';
+import { Num, Pct, Toggle } from './fields';
+import { money } from '../../utils/ror-sim/format';
 import DynamicSizingExplainer from './DynamicSizingExplainer';
 import { DEFAULT_STRATEGIES } from '../../utils/ror-sim/presets';
 import type { Odds, SimSetup, Strategy, TradePlan } from '../../utils/ror-sim/types';
@@ -20,7 +21,26 @@ export default function StrategyEditor({ evalPlan, onEvalPlan, strategies, onStr
   return (
     <Card className="space-y-5">
       <h3 className="text-sm font-semibold text-slate-50">How you trade</h3>
-      <PlanFields title="Evaluation" plan={evalPlan} onChange={onEvalPlan} odds={odds} maxContracts={maxContracts} />
+      <div className="space-y-2">
+        <PlanFields title="Evaluation" plan={evalPlan} onChange={onEvalPlan} odds={odds} maxContracts={maxContracts} sizeless={evalPlan.allIn} />
+        <Toggle
+          label="All-in evaluation: risk the whole room each trade, for the biggest target the rules allow"
+          checked={!!evalPlan.allIn}
+          onChange={allIn => onEvalPlan({ ...evalPlan, allIn })}
+        />
+        {evalPlan.allIn && (
+          <>
+            <Num
+              label="Max target per trade ($)"
+              value={evalPlan.allInTarget ?? null}
+              blank="Rules decide"
+              onChange={v => onEvalPlan({ ...evalPlan, allInTarget: v || null })}
+              hint="Leave empty for the biggest target the rules allow"
+            />
+            <AllInNote setup={setup} odds={odds} evaluation />
+          </>
+        )}
+      </div>
 
       <div className="space-y-3 pt-4 border-t border-slate-700">
         <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Funded strategies (all five are run and compared)</p>
@@ -50,7 +70,18 @@ export function StrategyFields({ strategy: s, onChange: update, odds, setup }: {
     <>
       <p className="text-sm text-slate-400">{DEFAULT_STRATEGIES.find(d => d.id === s.id)?.description ?? s.description}{s.fixed && !s.useQualify ? '' : ' Once the payout goal is reached, the qualifying-day trade below is used until the payout.'}</p>
 
-      {s.fixed ? (
+      {s.build.allIn ? (
+        <>
+          <Num
+            label="Max target per trade ($)"
+            value={s.build.allInTarget ?? null}
+            blank="Rules decide"
+            onChange={v => update({ build: { ...s.build, allInTarget: v || null }, afterPayout: { ...s.afterPayout, allInTarget: v || null } })}
+            hint="Leave empty for the biggest target the rules allow"
+          />
+          <AllInNote setup={setup} odds={odds} />
+        </>
+      ) : s.fixed ? (
         <>
           <PlanFields title="Every trade" plan={s.build} onChange={build => update({ build })} odds={odds} maxContracts={maxContracts} />
           <Toggle
@@ -85,5 +116,23 @@ export function StrategyFields({ strategy: s, onChange: update, odds, setup }: {
         </>
       )}
     </>
+  );
+}
+
+/** How an all-in trade is sized, with this setup's numbers. */
+function AllInNote({ setup, odds, evaluation }: { setup: SimSetup; odds: Odds; evaluation?: boolean }) {
+  const rules = evaluation ? setup.eval : setup.funded;
+  const limits = [
+    `the room to the floor (${money(rules.drawdown.amount)} to start)`,
+    ...(odds.riskPerContract > 0 ? [`${setup.maxContracts} contracts × ${money(odds.riskPerContract)} = ${money(setup.maxContracts * odds.riskPerContract)}`] : []),
+    ...(rules.dailyLossLimit !== null ? [`the ${money(rules.dailyLossLimit)} daily loss limit`] : []),
+  ];
+  const target = evaluation
+    ? `what is left to the ${money(setup.eval.profitTarget)} target${setup.eval.consistencyPct !== null ? `, and no more than ${setup.eval.consistencyPct}% of it (${money((setup.eval.consistencyPct / 100) * setup.eval.profitTarget)}) for the best-day rule` : ''}`
+    : `what is left to the payout goal${setup.funded.consistencyPct !== null ? `, and no more than ${setup.funded.consistencyPct}% of the cycle's profit for the best-day rule` : ''}; on qualifying days, ${money(Math.max(setup.funded.minDayProfit, 10))}`;
+  return (
+    <p className="text-xs text-slate-500">
+      One trade a day. Risk: the smallest of {limits.join(', ')}. Target: {target}.
+    </p>
   );
 }

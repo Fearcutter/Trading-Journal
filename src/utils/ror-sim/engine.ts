@@ -1,6 +1,7 @@
-import { consistencyOk, countsTowardPayout, payoutAvailable, payoutCycleReady } from '../prop-ev';
+import { consistencyOk, countsTowardPayout, cycleProfitNeeded, payoutAvailable, payoutCycleReady, TRADING_DAYS_PER_MONTH } from '../prop-ev';
 import { SimAccount } from './account';
-import { estimateWinRate } from './price-path';
+import { breakEven, estimateWinRate } from './price-path';
+import { allInPlan } from './all-in';
 import { EVAL_DAY_LIMIT, FUNDED_DAY_LIMIT, type Odds, type SimSetup, type Strategy, type TradePlan } from './types';
 
 export interface PayoutRecord {
@@ -41,6 +42,7 @@ export function contractsFor(risk: number, odds: Odds): number {
 
 /** Commission and slippage for one trade. */
 export function tradeCost(risk: number, odds: Odds): number {
+  if (odds.coinFlip) return 0;
   return contractsFor(risk, odds) * (odds.commissionPerContract + odds.slippagePerContract);
 }
 
@@ -48,6 +50,7 @@ export function tradeCost(risk: number, odds: Odds): number {
 export function makeWinChance(odds: Odds): (plan: Pick<TradePlan, 'risk' | 'reward' | 'winRate'>) => number {
   const cache = new Map<string, number>();
   return plan => {
+    if (odds.coinFlip) return plan.risk + plan.reward > 0 ? breakEven(plan.risk, plan.reward) : 0;
     if (plan.winRate !== null) return plan.winRate;
     const key = `${plan.risk}/${plan.reward}`;
     let p = cache.get(key);
@@ -111,8 +114,10 @@ export function runEval(ctx: Ctx, plan: TradePlan, rand: () => number, start?: E
   const acct = new SimAccount(setup.size, ev.drawdown, setup.breach);
   restore(acct, start);
   const dll = ev.dailyLossLimit;
-  const p = ctx.win(plan);
-  const cost = tradeCost(plan.risk, ctx.odds);
+  // All-in sizes each day's trade from where the account stands
+  const today = (): TradePlan => plan.allIn
+    ? allInPlan(plan, setup, ctx.odds, { stage: 'eval', room: acct.room, remaining: ev.profitTarget - (acct.balance - setup.size), cycleProfit: 0 })
+    : plan;
   let best = start?.bestDay ?? 0;
   let trades = 0;
   // Days are counted from the start; the minimum-days rule includes days already traded
@@ -121,9 +126,12 @@ export function runEval(ctx: Ctx, plan: TradePlan, rand: () => number, start?: E
     let pl = 0;
     let taken = 0;
     let lastWon: boolean | null = null;
-    while (mayTrade(plan, taken, lastWon, rand)) {
+    const dayPlan = today();
+    const p = ctx.win(dayPlan);
+    const cost = tradeCost(dayPlan.risk, ctx.odds);
+    while (mayTrade(dayPlan, taken, lastWon, rand)) {
       const won = rand() < p;
-      let tradePL = (won ? plan.reward : -plan.risk) - cost;
+      let tradePL = (won ? dayPlan.reward : -dayPlan.risk) - cost;
       if (dll !== null && pl + tradePL <= -dll) tradePL = -dll - pl;
       pl += tradePL;
       taken++;
@@ -189,10 +197,17 @@ export interface PlanState {
   payoutsTaken: number;
   /** Winning trades so far this payout cycle. */
   cycleWins: number;
+  /** Profit so far this payout cycle (all-in sizing). Missing = 0. */
+  cycleProfit?: number;
 }
 
 /** The trade a strategy takes next on a funded account. */
 export function choosePlan(strategy: Strategy, qualify: TradePlan, ctx: Pick<Ctx, 'setup' | 'odds'>, st: PlanState): TradePlan {
+  if (strategy.build.allIn) {
+    const cycleProfit = st.cycleProfit ?? 0;
+    const profitShort = Math.max(0, cycleProfitNeeded(ctx.setup.funded, st.payoutsTaken) - cycleProfit);
+    return allInPlan(strategy.build, ctx.setup, ctx.odds, { stage: st.stage, room: st.room, remaining: st.remaining, cycleProfit, profitShort });
+  }
   // A fixed strategy that doesn't switch to the qualifying trade plays the same trade throughout
   if (strategy.fixed && !strategy.useQualify) return strategy.build;
   if (st.stage === 'qualify') return qualify;
@@ -229,9 +244,9 @@ export function runFunded(ctx: Ctx, strategy: Strategy, qualify: TradePlan, rand
   const stage = (): 'build' | 'qualify' => (acct.balance < targetBalance(setup, acct.floor, paidSoFar()) - 1e-9 ? 'build' : 'qualify');
   // A fixed strategy that doesn't switch to the qualifying trade plays the same trade throughout
   const pureFixed = !!strategy.fixed && !strategy.useQualify;
-  const planFor = (st: 'build' | 'qualify'): TradePlan => choosePlan(strategy, qualify, ctx, {
+  const planFor = (st: 'build' | 'qualify', dayPL = 0): TradePlan => choosePlan(strategy, qualify, ctx, {
     stage: st, room: acct.room, remaining: targetBalance(setup, acct.floor, paidSoFar()) - acct.balance,
-    payoutsTaken: paidSoFar(), cycleWins,
+    payoutsTaken: paidSoFar(), cycleWins, cycleProfit: cycleProfit + dayPL,
   });
 
   for (let day = 1; day <= FUNDED_DAY_LIMIT; day++) {
@@ -247,7 +262,7 @@ export function runFunded(ctx: Ctx, strategy: Strategy, qualify: TradePlan, rand
         // Qualifying: stop once today already counts
         if (st === 'qualify' && taken > 0 && pl >= f.minDayProfit) break;
       }
-      const plan = planFor(st);
+      const plan = planFor(st, pl);
       if (!mayTrade(plan, taken, lastWon, rand)) break;
       const won = rand() < ctx.win(plan);
       let tradePL = (won ? plan.reward : -plan.risk) - tradeCost(plan.risk, ctx.odds);
@@ -284,8 +299,9 @@ export function simulateLifecycle(
   win = makeWinChance(odds), evalPrice = setup.eval.fee,
 ): Lifecycle {
   const ctx: Ctx = { setup, odds, win };
-  const ev = runEval(ctx, evalPlan, rand);
+  const ev = setup.instant ? { end: 'passed' as const, trades: 0, days: 0 } : runEval(ctx, evalPlan, rand);
   let fees = evalPrice;
+  if (setup.eval.billing === 'monthly' && ev.days > 0) fees += setup.eval.fee * Math.floor((ev.days - 1) / TRADING_DAYS_PER_MONTH);
   if (ev.end !== 'passed') {
     return {
       evalEnd: ev.end, evalTrades: ev.trades, evalDays: ev.days, fees, fundedEnd: null, fundedTrades: 0, fundedDays: 0,

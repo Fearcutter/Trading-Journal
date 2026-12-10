@@ -12,6 +12,8 @@ export interface SimSetup {
     fee: number;
     /** Price to restart a failed evaluation. */
     resetFee: number;
+    /** Monthly: the price is charged again every 20 trading days until passed. Missing = one time. */
+    billing?: 'monthly' | 'one_time';
     profitTarget: number;
     drawdown: DrawdownRule;
     /** Best day must be at most this % of total profit to pass. Null = no rule. */
@@ -25,6 +27,8 @@ export interface SimSetup {
   /** Wait until the biggest allowed payout is available, or take one as soon as allowed. */
   payoutTiming: 'max' | 'asap';
   maxContracts: number;
+  /** Bought straight as a funded account: no evaluation, and the evaluation price is the account price. */
+  instant?: boolean;
   /** Rules still to be confirmed with the firm. */
   verify: string[];
 }
@@ -40,9 +44,13 @@ export interface TradePlan {
   stopAfterLoss: boolean;
   /** Chance another valid setup shows up for each trade after the first in a day. */
   extraChance: number;
+  /** All-in: risk the whole room to the floor each trade, for the biggest target the rules allow. */
+  allIn?: boolean;
+  /** All-in: never aim for more than this per trade. Missing or null = no limit of your own. */
+  allInTarget?: number | null;
 }
 
-export type StrategyId = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
+export type StrategyId = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
 
 /**
  * A funded-account strategy. Every strategy has the same stages: build to the payout
@@ -79,6 +87,8 @@ export interface Odds {
   /** What riskPerContract was worked out from (display only). */
   instrument?: string;
   stopPoints?: number;
+  /** No edge: every trade wins with chance risk ÷ (risk + reward), and costs are left out. */
+  coinFlip?: boolean;
 }
 
 export interface SimInputs {

@@ -10,6 +10,8 @@ import QualifyTable from '../components/ror-sim/QualifyTable';
 import ResultsDashboard from '../components/ror-sim/ResultsDashboard';
 import StrategyComparison from '../components/ror-sim/StrategyComparison';
 import AssumptionsCard from '../components/ror-sim/AssumptionsCard';
+import FirmComparison from '../components/ror-sim/FirmComparison';
+import { allInPlans } from '../utils/ror-sim/compare';
 import { fieldCls } from '../components/ror-sim/fields';
 import { useRorResults } from '../components/ror-sim/useRorResults';
 import { useSettings } from '../context/SettingsContext';
@@ -97,6 +99,25 @@ export default function RiskOfRuinPage() {
         </p>
       </div>
 
+      <FirmComparison
+        riskPerContract={state.odds.riskPerContract}
+        runs={state.runs}
+        seed={state.seed}
+        budget={state.budget}
+        onOpen={(setup, maxTarget) => {
+          const { evalPlan, strategy } = allInPlans(maxTarget);
+          setState({
+            setup,
+            odds: { ...state.odds, coinFlip: true },
+            evalPlan,
+            strategies: state.strategies.map(s => (s.id === 'G' ? strategy : s)),
+          });
+          setSelected('G');
+          document.getElementById('ror-setup')?.scrollIntoView({ behavior: 'smooth' });
+        }}
+      />
+
+      <div id="ror-setup" />
       <Card className="flex items-end gap-3 flex-wrap">
         <label className="space-y-1">
           <span className="block text-xs text-slate-400">Account setup</span>
@@ -111,7 +132,7 @@ export default function RiskOfRuinPage() {
               <option value="__lucid">Lucid Flex 50K (your numbers)</option>
             </optgroup>
             <optgroup label="Start from a Prop Firm EV firm">
-              {firms.filter(f => !f.instant).map(f => <option key={f.id} value={`firm:${f.id}`}>{firmLabel(f)}</option>)}
+              {firms.map(f => <option key={f.id} value={`firm:${f.id}`}>{firmLabel(f)}</option>)}
             </optgroup>
           </select>
         </label>

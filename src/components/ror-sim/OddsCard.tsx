@@ -3,7 +3,7 @@ import { Download } from 'lucide-react';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
 import MultiSelect from '../ui/MultiSelect';
-import { Field, Num, Pct, fieldCls } from './fields';
+import { Field, Num, Pct, Toggle, fieldCls } from './fields';
 import { useTrades } from '../../context/TradeContext';
 import { useLiveSession } from '../../context/LiveSessionContext';
 import { useBacktest } from '../../context/BacktestContext';
@@ -88,6 +88,17 @@ export default function OddsCard({ odds, onChange, evalRisk }: { odds: Odds; onC
         </div>
       )}
 
+      <div className="space-y-1">
+        <Toggle label="Coin flip (no edge)" checked={!!odds.coinFlip} onChange={coinFlip => onChange({ ...odds, coinFlip })} />
+        {odds.coinFlip && (
+          <p className="text-xs text-slate-400">
+            Every trade wins with chance risk ÷ (risk + target): risking $2,000 to make $1,000 wins 2,000 ÷ 3,000 = 66.7% of the time.
+            Your win rate and any win rates typed into the plans are ignored, and commissions and slippage are left out.
+            Risk per contract below still sets the contract limit.
+          </p>
+        )}
+      </div>
+
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Pct label="Win rate" value={odds.winRate} onChange={v => onChange({ ...odds, winRate: v ?? 0 })} />
         <Num label="…at reward:risk of" value={odds.rewardRisk} onChange={v => onChange({ ...odds, rewardRisk: v || 1 })} hint="1 = 1:1. Other sizes are estimated from this." />
@@ -108,10 +119,10 @@ export default function OddsCard({ odds, onChange, evalRisk }: { odds: Odds; onC
         />
       </div>
 
-      <p className="text-xs text-slate-400">
+      {!odds.coinFlip && <p className="text-xs text-slate-400">
         Each trade: {evR >= 0 ? '+' : ''}{evR.toFixed(2)}R before costs ({money(evR * evalRisk)} at {money(evalRisk)} risk). Break-even win rate at this reward:risk is {pct(be)}.
         {' '}This is the edge per trade, not money you can withdraw: only payouts count as income below.
-      </p>
+      </p>}
     </Card>
   );
 }

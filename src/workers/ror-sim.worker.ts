@@ -16,7 +16,7 @@ export const EVAL_SIZES = [250, 500, 750, 1000];
 
 self.onmessage = (e: MessageEvent<RorRequest>) => {
   const { requestId, inputs } = e.data;
-  const total = inputs.strategies.length + EVAL_SIZES.length;
+  const total = inputs.strategies.length + (inputs.evalPlan.allIn || inputs.setup.instant ? 0 : EVAL_SIZES.length);
   const results: StrategyResult[] = [];
   inputs.strategies.forEach((s, i) => {
     const result = summarize(inputs, s);
@@ -30,7 +30,7 @@ self.onmessage = (e: MessageEvent<RorRequest>) => {
   // Evaluation risk sizes, each followed by the best strategy once funded
   const ratio = inputs.evalPlan.risk > 0 ? inputs.evalPlan.reward / inputs.evalPlan.risk : 1;
   const sizeRuns = { ...inputs, runs: Math.min(inputs.runs, 20000) };
-  const evalSizes: EvalSizeRow[] = bestStrategy
+  const evalSizes: EvalSizeRow[] = bestStrategy && !inputs.evalPlan.allIn && !inputs.setup.instant
     ? EVAL_SIZES.map((risk, i) => {
       const plan = { ...inputs.evalPlan, risk, reward: Math.round(risk * ratio) };
       const r = summarize(sizeRuns, bestStrategy, plan);

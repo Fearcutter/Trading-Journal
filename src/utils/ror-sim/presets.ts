@@ -57,6 +57,7 @@ export function setupFromFirm(f: FirmConfig): SimSetup {
     eval: {
       fee: f.eval.fee,
       resetFee: f.eval.fee,
+      billing: f.eval.billing,
       profitTarget: f.eval.profitTarget,
       drawdown: f.eval.drawdown,
       consistencyPct: f.eval.consistencyPct,
@@ -67,6 +68,7 @@ export function setupFromFirm(f: FirmConfig): SimSetup {
     breach: 'intraday',
     payoutTiming: 'max',
     maxContracts: Math.max(1, Math.round(f.size / 12500)),
+    ...(f.instant ? { instant: true } : {}),
     verify: [...f.verify, 'Reset fee (set to the evaluation price)', 'Contract limit'],
   };
 }
@@ -129,5 +131,11 @@ export const DEFAULT_STRATEGIES: Strategy[] = [
     afterPayout: plan(500, 500),
     fixed: true,
     useQualify: false,
+  },
+  {
+    id: 'G', name: 'G · All-in coin flip',
+    description: 'Risk the whole room to the floor on every trade (as far as the contract and daily loss limits allow), aiming for the biggest target the rules allow: what is left to the goal, no more than the best-day rule permits. On qualifying days the target is the minimum qualifying day.',
+    build: plan(0, 0, { allIn: true }),
+    afterPayout: plan(0, 0, { allIn: true }),
   },
 ];

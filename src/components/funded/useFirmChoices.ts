@@ -8,6 +8,8 @@ export interface FirmChoice {
   id: string;
   label: string;
   group: 'Prop Firm EV' | 'Simulator setups';
+  /** The firm's name, for grouping. */
+  firm: string;
   setup: SimSetup;
 }
 
@@ -17,10 +19,10 @@ export function useFirmChoices(): FirmChoice[] {
   const { rorSetups } = useSettings();
   return useMemo(() => {
     const fromFirms: FirmChoice[] = firms.map(f => ({
-      id: `firm:${f.id}`, label: firmLabel(f), group: 'Prop Firm EV', setup: { ...setupFromFirm(f), name: firmLabel(f) },
+      id: `firm:${f.id}`, label: firmLabel(f), group: 'Prop Firm EV', firm: f.firm, setup: { ...setupFromFirm(f), name: firmLabel(f) },
     }));
     const saved = [LUCID_FLEX_50K, ...(rorSetups ?? []).filter(s => s.id !== LUCID_FLEX_50K.id)];
-    const fromSim: FirmChoice[] = saved.map(s => ({ id: `sim:${s.id}`, label: s.name, group: 'Simulator setups', setup: s }));
+    const fromSim: FirmChoice[] = saved.map(s => ({ id: `sim:${s.id}`, label: s.name, group: 'Simulator setups', firm: 'Your simulator setups', setup: s }));
     return [...fromFirms, ...fromSim];
   }, [firms, rorSetups]);
 }

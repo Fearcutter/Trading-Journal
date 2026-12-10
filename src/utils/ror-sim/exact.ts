@@ -4,7 +4,7 @@ export interface ExactEval { pass: number; fail: number; unfinished: number }
 
 /** The exact check only covers one trade a day at a fixed size with no daily loss limit. */
 export function exactApplies(setup: SimSetup, plan: TradePlan): boolean {
-  return setup.eval.dailyLossLimit === null && (plan.maxTradesPerDay === 1 || plan.extraChance === 0);
+  return !plan.allIn && !setup.instant && setup.eval.dailyLossLimit === null && (plan.maxTradesPerDay === 1 || plan.extraChance === 0);
 }
 
 /**
