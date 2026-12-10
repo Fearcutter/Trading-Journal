@@ -24,7 +24,14 @@ interface Saved {
   /** Money you're willing to spend on accounts. Missing = the simulator's budget below. */
   budget?: number;
   sort: SortKey;
+  /** Best-day rule you want to try instead of the firm's, by plan (%). 0 = no rule. */
+  evalBest: Record<string, number>;
+  fundedBest: Record<string, number>;
+  /** Extra copies of a plan, to compare it against itself with different numbers. */
+  copies: { id: string; of: string }[];
 }
+
+type OwnField = 'targets' | 'prices' | 'contracts' | 'evalBest' | 'fundedBest';
 
 type SortKey = 'perAccount' | 'perMonth' | 'budget' | 'fromBudget';
 const SORTS: { key: SortKey; label: string }[] = [
@@ -35,7 +42,7 @@ const SORTS: { key: SortKey; label: string }[] = [
 ];
 
 function load(): Saved {
-  const base: Saved = { ticked: [], targets: {}, prices: {}, contracts: {}, sort: 'perAccount' };
+  const base: Saved = { ticked: [], targets: {}, prices: {}, contracts: {}, sort: 'perAccount', evalBest: {}, fundedBest: {}, copies: [] };
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) return { ...base, ...JSON.parse(raw) };
@@ -43,16 +50,34 @@ function load(): Saved {
   return base;
 }
 
-/** The plan's rules with your own price and contract limit. */
+/** The plan's rules with your own price, contract limit and best-day rules. */
 function withEdits(c: FirmChoice, saved: Saved): SimSetup {
   const s = c.setup;
   const price = saved.prices[c.id];
   const contracts = saved.contracts[c.id];
+  const evalBest = saved.evalBest[c.id];
+  const fundedBest = saved.fundedBest[c.id];
   return {
     ...s,
-    eval: price !== undefined ? { ...s.eval, fee: price, resetFee: price } : s.eval,
+    eval: {
+      ...s.eval,
+      ...(price !== undefined ? { fee: price, resetFee: price } : {}),
+      ...(evalBest !== undefined ? { consistencyPct: evalBest || null } : {}),
+    },
+    funded: fundedBest !== undefined ? { ...s.funded, consistencyPct: fundedBest || null } : s.funded,
     maxContracts: contracts ?? s.maxContracts,
   };
+}
+
+const bestText = (pct: number | null) => (pct === null ? 'none' : `${pct}%`);
+
+/** The plan's name, with the best-day rules you changed. */
+function labelFor(c: FirmChoice, saved: Saved): string {
+  const changed: string[] = [];
+  const e = saved.evalBest[c.id], f = saved.fundedBest[c.id];
+  if (e !== undefined) changed.push(`eval best day ${bestText(e || null)}`);
+  if (f !== undefined) changed.push(`funded best day ${bestText(f || null)}`);
+  return changed.length ? `${c.label} · ${changed.join(', ')}` : c.label;
 }
 
 /** Numbers for one row, worked out from the simulation. */
@@ -95,10 +120,22 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
     ...saved, ticked: saved.ticked.includes(id) ? saved.ticked.filter(x => x !== id) : [...saved.ticked, id],
   });
   /** Set or clear one plan's own number. */
-  const setOwn = (field: 'targets' | 'prices' | 'contracts', id: string, v: number | null) => {
+  const setOwn = (field: OwnField, id: string, v: number | null) => {
     const map = { ...saved[field] };
-    if (v === null || (field !== 'prices' && !v)) delete map[id]; else map[id] = v;
+    // A price of $0 or a best-day rule of 0 (none) is a real choice; a target or contract limit of 0 isn't
+    const zeroOk = field === 'prices' || field === 'evalBest' || field === 'fundedBest';
+    if (v === null || (!zeroOk && !v)) delete map[id]; else map[id] = v;
     setSaved({ ...saved, [field]: map });
+  };
+  const addCopy = (of: string) => setSaved({ ...saved, copies: [...saved.copies, { id: `copy:${Date.now().toString(36)}`, of }] });
+  const removeCopy = (id: string) => {
+    const next: Saved = { ...saved, copies: saved.copies.filter(c => c.id !== id) };
+    for (const f of ['targets', 'prices', 'contracts', 'evalBest', 'fundedBest'] as const) {
+      const map = { ...next[f] };
+      delete map[id];
+      next[f] = map;
+    }
+    setSaved(next);
   };
 
   const byFirm = useMemo(() => {
@@ -106,7 +143,11 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
     for (const c of choices) out.set(c.firm, [...(out.get(c.firm) ?? []), c]);
     return [...out.entries()];
   }, [choices]);
-  const ticked = choices.filter(c => saved.ticked.includes(c.id));
+  // Ticked plans, each followed by its copies
+  const ticked = choices.filter(c => saved.ticked.includes(c.id)).flatMap(c => [
+    c,
+    ...saved.copies.filter(x => x.of === c.id).map((x, i): FirmChoice => ({ ...c, id: x.id, label: `${c.label} (copy ${i + 1})` })),
+  ]);
   const items = ticked.map(c => ({ key: c.id, setup: withEdits(c, saved), maxTarget: saved.targets[c.id] ?? null }));
   const runKey = JSON.stringify({ items, riskPerContract, runs, seed, budget });
   const stale = ranWith !== null && ranWith !== runKey;
@@ -177,7 +218,8 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
 
       {ticked.length > 0 && (
         <div className="space-y-1">
-          <p className="text-xs text-slate-500">Your numbers for each plan. Empty boxes use the firm's listed price, the estimated contract limit, and the biggest target the rules allow.</p>
+          <p className="text-xs text-slate-500">Your numbers for each plan. Empty boxes use the firm's own numbers (shown faintly), the estimated contract limit, and the biggest target the rules allow.
+            Copy a plan to compare it against itself, for example the same account with a 40% and a 50% best-day rule. For a best-day rule, 0 means no rule.</p>
           <div className="overflow-x-auto">
             <table className="text-sm">
               <thead>
@@ -186,12 +228,15 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
                   <th className="py-1 pr-3 font-medium">Price you pay ($)</th>
                   <th className="py-1 pr-3 font-medium">Contract limit</th>
                   <th className="py-1 pr-3 font-medium">Max target per trade ($)</th>
+                  <th className="py-1 pr-3 font-medium">Best-day rule, eval (%)</th>
+                  <th className="py-1 pr-3 font-medium">Best-day rule, funded (%)</th>
+                  <th className="py-1 pr-3 font-medium" />
                 </tr>
               </thead>
               <tbody>
                 {ticked.map(c => (
                   <tr key={c.id}>
-                    <td className="py-1 pr-3 text-slate-300">{c.label}</td>
+                    <td className="py-1 pr-3 text-slate-300">{labelFor(c, saved)}</td>
                     <td className="py-1 pr-3">
                       <NumberInput
                         className={`${fieldCls} w-28`} value={saved.prices[c.id] ?? null} minValue={0}
@@ -212,6 +257,25 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
                         placeholder="Rules decide"
                         onChange={v => setOwn('targets', c.id, v)}
                       />
+                    </td>
+                    <td className="py-1 pr-3">
+                      <NumberInput
+                        className={`${fieldCls} w-24`} value={saved.evalBest[c.id] ?? null} minValue={0}
+                        placeholder={bestText(c.setup.eval.consistencyPct)}
+                        onChange={v => setOwn('evalBest', c.id, v)}
+                      />
+                    </td>
+                    <td className="py-1 pr-3">
+                      <NumberInput
+                        className={`${fieldCls} w-24`} value={saved.fundedBest[c.id] ?? null} minValue={0}
+                        placeholder={bestText(c.setup.funded.consistencyPct)}
+                        onChange={v => setOwn('fundedBest', c.id, v)}
+                      />
+                    </td>
+                    <td className="py-1 pr-3 whitespace-nowrap">
+                      {c.id.startsWith('copy:')
+                        ? <button type="button" onClick={() => removeCopy(c.id)} className="text-xs text-rose-400 hover:text-rose-300">Remove</button>
+                        : <button type="button" onClick={() => addCopy(c.id)} className="text-xs text-blue-400 hover:text-blue-300">Copy</button>}
                     </td>
                   </tr>
                 ))}
@@ -280,7 +344,7 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
                         <td className="py-2 pr-3 text-slate-200">
                           <span className="flex items-center gap-1">
                             {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                            {choice.label}
+                            {labelFor(choice, saved)}
                             {verify.length > 0 && (
                               <span title={`Still to confirm:\n${[...new Set(verify)].join('\n')}`}><AlertTriangle size={12} className="text-amber-400" /></span>
                             )}
