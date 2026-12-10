@@ -24,8 +24,10 @@ interface Saved {
   /** Money you're willing to spend on accounts. Missing = the simulator's budget below. */
   budget?: number;
   sort: SortKey;
-  /** Evaluation best-day rules to run every plan at (%). 0 = no rule. Empty = each firm's own rule. */
-  versions: number[];
+  /** Your evaluation best-day rule, by line (%). 0 = no rule. Missing = the firm's own rule. */
+  rules: Record<string, number>;
+  /** Extra versions of a plan (same plan, its own best-day rule and price). */
+  extras: { id: string; of: string }[];
 }
 
 type SortKey = 'perAccount' | 'perMonth' | 'budget' | 'fromBudget';
@@ -37,7 +39,7 @@ const SORTS: { key: SortKey; label: string }[] = [
 ];
 
 function load(): Saved {
-  const base: Saved = { ticked: [], targets: {}, prices: {}, contracts: {}, sort: 'perAccount', versions: [] };
+  const base: Saved = { ticked: [], targets: {}, prices: {}, contracts: {}, sort: 'perAccount', rules: {}, extras: [] };
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) return { ...base, ...JSON.parse(raw) };
@@ -45,10 +47,9 @@ function load(): Saved {
   return base;
 }
 
-/** One line of the comparison: a plan, at one evaluation best-day rule (null = the firm's own). */
-interface Line { key: string; plan: FirmChoice; version: number | null }
+/** One line of the comparison: a plan as the firm sells it, or an extra version of it. */
+interface Line { key: string; plan: FirmChoice; extra: boolean }
 
-const lineKey = (planId: string, version: number | null) => (version === null ? planId : `${planId}@${version}`);
 const bestText = (pct: number | null) => (pct === null ? 'none' : `${pct}%`);
 
 /** The plan's rules with your price, contract limit and this line's best-day rule. */
@@ -60,7 +61,7 @@ function setupFor(line: Line, saved: Saved): SimSetup {
     eval: {
       ...s.eval,
       ...(price !== undefined ? { fee: price, resetFee: price } : {}),
-      ...(line.version !== null ? { consistencyPct: line.version || null } : {}),
+      ...(saved.rules[line.key] !== undefined ? { consistencyPct: saved.rules[line.key] || null } : {}),
     },
     maxContracts: saved.contracts[line.plan.id] ?? s.maxContracts,
   };
@@ -93,7 +94,6 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [ranWith, setRanWith] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const [newVersion, setNewVersion] = useState<number | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const requestRef = useRef(0);
   useEffect(() => () => workerRef.current?.terminate(), []);
@@ -106,18 +106,23 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
   const toggle = (id: string) => setSaved({
     ...saved, ticked: saved.ticked.includes(id) ? saved.ticked.filter(x => x !== id) : [...saved.ticked, id],
   });
-  /** Set or clear one number of your own. A price of $0 is a real choice; a target or contract limit of 0 isn't. */
-  const setOwn = (field: 'targets' | 'prices' | 'contracts', key: string, v: number | null) => {
+  /** Set or clear one number of your own. A price of $0 or a rule of 0 (none) is a real choice; a target or contract limit of 0 isn't. */
+  const setOwn = (field: 'targets' | 'prices' | 'contracts' | 'rules', key: string, v: number | null) => {
     const map = { ...saved[field] };
-    if (v === null || (field !== 'prices' && !v)) delete map[key]; else map[key] = v;
+    const zeroOk = field === 'prices' || field === 'rules';
+    if (v === null || (!zeroOk && !v)) delete map[key]; else map[key] = Math.min(v, field === 'rules' ? 100 : v);
     setSaved({ ...saved, [field]: map });
   };
-  const addVersion = () => {
-    if (newVersion === null || newVersion > 100 || saved.versions.includes(newVersion)) return;
-    setSaved({ ...saved, versions: [...saved.versions, newVersion].sort((a, b) => a - b) });
-    setNewVersion(null);
+  const addExtra = (of: string) => {
+    const id = String(Math.max(0, ...saved.extras.map(x => Number(x.id) || 0)) + 1);
+    setSaved({ ...saved, extras: [...saved.extras, { id, of }] });
   };
-  const removeVersion = (v: number) => setSaved({ ...saved, versions: saved.versions.filter(x => x !== v) });
+  const removeExtra = (key: string) => {
+    const prices = { ...saved.prices }, rules = { ...saved.rules };
+    delete prices[key];
+    delete rules[key];
+    setSaved({ ...saved, prices, rules, extras: saved.extras.filter(x => `${x.of}@${x.id}` !== key) });
+  };
 
   const byFirm = useMemo(() => {
     const out = new Map<string, FirmChoice[]>();
@@ -125,10 +130,11 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
     return [...out.entries()];
   }, [choices]);
   const ticked = choices.filter(c => saved.ticked.includes(c.id));
-  const versions: (number | null)[] = saved.versions.length ? saved.versions : [null];
-  // Instant plans have no evaluation, so they run once
-  const versionsFor = (plan: FirmChoice) => (plan.setup.instant ? [null] : versions);
-  const lines: Line[] = ticked.flatMap(plan => versionsFor(plan).map(version => ({ key: lineKey(plan.id, version), plan, version })));
+  // Each ticked plan, then its extra versions (instant plans have no evaluation, so no versions)
+  const lines: Line[] = ticked.flatMap(plan => [
+    { key: plan.id, plan, extra: false },
+    ...(plan.setup.instant ? [] : saved.extras.filter(x => x.of === plan.id).map(x => ({ key: `${plan.id}@${x.id}`, plan, extra: true }))),
+  ]);
   const items = lines.map(l => ({ key: l.key, setup: setupFor(l, saved), maxTarget: saved.targets[l.plan.id] ?? null }));
   const runKey = JSON.stringify({ items, riskPerContract, runs, seed, budget });
   const stale = ranWith !== null && ranWith !== runKey;
@@ -158,14 +164,12 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
     if (saved.sort === 'budget') return -x.row.result.untilPayout.budgetRuin.p;
     return x.row.result.money.perEval.mean;
   };
-  const done = lines
-    .map((line, i) => ({ line, i, setup: items[i].setup, row: rows[line.key] }))
-    .filter((x): x is { line: Line; i: number; setup: SimSetup; row: CompareRow } => !!x.row)
-    .map(x => ({ ...x, f: figures(x.row.result, x.setup) }));
-  // Plans ranked by their best version; each plan's versions stay together, in rule order
-  const best = new Map<string, number>();
-  for (const x of done) best.set(x.line.plan.id, Math.max(best.get(x.line.plan.id) ?? -Infinity, score(x)));
-  const results = [...done].sort((a, b) => (best.get(b.line.plan.id)! - best.get(a.line.plan.id)!) || a.i - b.i);
+  // Every line ranked against every other
+  const results = lines
+    .map((line, i) => ({ line, setup: items[i].setup, row: rows[line.key] }))
+    .filter((x): x is { line: Line; setup: SimSetup; row: CompareRow } => !!x.row)
+    .map(x => ({ ...x, f: figures(x.row.result, x.setup) }))
+    .sort((a, b) => score(b) - score(a));
 
   const cell = 'py-2 pr-3 font-mono';
   return (
@@ -202,83 +206,70 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
       </div>
 
       {ticked.length > 0 && (
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <p className="text-xs text-slate-400">Evaluation best-day rules to compare</p>
-            <div className="flex items-center gap-2 flex-wrap">
-              {saved.versions.map(v => (
-                <span key={v} className="flex items-center gap-1 rounded-lg bg-slate-700 px-2 py-1 text-sm text-slate-200">
-                  {bestText(v || null)}
-                  <button type="button" onClick={() => removeVersion(v)} className="text-slate-400 hover:text-rose-300" aria-label={`Remove ${v}%`}>×</button>
-                </span>
-              ))}
-              <NumberInput
-                className={`${fieldCls} w-24`} value={newVersion} minValue={0} integer placeholder="e.g. 50"
-                onChange={setNewVersion}
-                onKeyDown={e => { if (e.key === 'Enter') addVersion(); }}
-              />
-              <Button size="sm" variant="secondary" onClick={addVersion} disabled={newVersion === null}>Add</Button>
-            </div>
-            <p className="text-[11px] text-slate-500">
-              {saved.versions.length
-                ? 'Every ticked plan runs once at each of these, and each gets its own price below.'
-                : "None added: each plan runs at the firm's own rule. Add 40 and 50 to run every plan at both."} 0 = no rule.
-            </p>
-          </div>
-
-          <div className="space-y-1">
-            <p className="text-xs text-slate-500">Your numbers for each plan. Empty boxes use the firm's own numbers (shown faintly), the estimated contract limit, and the biggest target the rules allow.</p>
-            <div className="overflow-x-auto">
-              <table className="text-sm">
-                <thead>
-                  <tr className="text-left text-xs text-slate-500">
-                    <th className="py-1 pr-3 font-medium">Plan</th>
-                    {versions.map(v => (
-                      <th key={v ?? 'own'} className="py-1 pr-3 font-medium">{v === null ? 'Price you pay ($)' : `Price at ${bestText(v || null)} ($)`}</th>
-                    ))}
-                    <th className="py-1 pr-3 font-medium">Contract limit</th>
-                    <th className="py-1 pr-3 font-medium">Max target per trade ($)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ticked.map(c => (
-                    <tr key={c.id}>
-                      <td className="py-1 pr-3 text-slate-300">
-                        {c.label}
-                        {saved.versions.length > 0 && <span className="text-xs text-slate-500"> (firm's rule {bestText(c.setup.eval.consistencyPct)})</span>}
-                      </td>
-                      {versions.map((v, i) => {
-                        const key = lineKey(c.id, c.setup.instant ? null : v);
-                        if (c.setup.instant && i > 0) return <td key={`${c.id}-${i}`} className="py-1 pr-3 text-xs text-slate-500">no eval</td>;
-                        return (
-                          <td key={key} className="py-1 pr-3">
-                            <NumberInput
-                              className={`${fieldCls} w-28`} value={saved.prices[key] ?? null} minValue={0}
-                              placeholder={`${money(c.setup.eval.fee)}${c.setup.eval.billing === 'monthly' ? '/mo' : ''}`}
-                              onChange={p => setOwn('prices', key, p)}
-                            />
-                          </td>
-                        );
-                      })}
-                      <td className="py-1 pr-3">
+        <div className="space-y-1">
+          <p className="text-xs text-slate-500">
+            Your numbers. Empty boxes use the firm's own numbers (shown faintly). To try the same plan with a different evaluation best-day rule,
+            press <span className="text-slate-300">+ Version</span> and give that version its own rule and price. 0 = no rule.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="text-sm">
+              <thead>
+                <tr className="text-left text-xs text-slate-500">
+                  <th className="py-1 pr-3 font-medium">Plan</th>
+                  <th className="py-1 pr-3 font-medium">Eval best-day rule (%)</th>
+                  <th className="py-1 pr-3 font-medium">Price you pay ($)</th>
+                  <th className="py-1 pr-3 font-medium">Contract limit</th>
+                  <th className="py-1 pr-3 font-medium">Max target per trade ($)</th>
+                  <th className="py-1 pr-3 font-medium" />
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map(({ key, plan: c, extra }) => (
+                  <tr key={key} className={extra ? '' : 'border-t border-slate-700/60'}>
+                    <td className={`py-1 pr-3 ${extra ? 'pl-4 text-slate-400' : 'text-slate-300'}`}>{extra ? '↳ version' : c.label}</td>
+                    <td className="py-1 pr-3">
+                      {c.setup.instant ? <span className="text-xs text-slate-500">no evaluation</span> : (
+                        <NumberInput
+                          className={`${fieldCls} w-24`} value={saved.rules[key] ?? null} minValue={0} integer
+                          placeholder={bestText(c.setup.eval.consistencyPct)}
+                          onChange={v => setOwn('rules', key, v)}
+                        />
+                      )}
+                    </td>
+                    <td className="py-1 pr-3">
+                      <NumberInput
+                        className={`${fieldCls} w-28`} value={saved.prices[key] ?? null} minValue={0}
+                        placeholder={`${money(c.setup.eval.fee)}${c.setup.eval.billing === 'monthly' ? '/mo' : ''}`}
+                        onChange={v => setOwn('prices', key, v)}
+                      />
+                    </td>
+                    <td className="py-1 pr-3">
+                      {!extra && (
                         <NumberInput
                           className={`${fieldCls} w-24`} value={saved.contracts[c.id] ?? null} minValue={1} integer
                           placeholder={`${c.setup.maxContracts}${c.group === 'Prop Firm EV' ? ' (est.)' : ''}`}
                           onChange={v => setOwn('contracts', c.id, v)}
                         />
-                      </td>
-                      <td className="py-1 pr-3">
+                      )}
+                    </td>
+                    <td className="py-1 pr-3">
+                      {!extra && (
                         <NumberInput
                           className={`${fieldCls} w-28`} value={saved.targets[c.id] ?? null} minValue={0}
                           placeholder="Rules decide"
                           onChange={v => setOwn('targets', c.id, v)}
                         />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                      )}
+                    </td>
+                    <td className="py-1 pr-3 whitespace-nowrap">
+                      {extra
+                        ? <button type="button" onClick={() => removeExtra(key)} className="text-xs text-rose-400 hover:text-rose-300">Remove</button>
+                        : !c.setup.instant && <button type="button" onClick={() => addExtra(c.id)} className="text-xs text-blue-400 hover:text-blue-300">+ Version</button>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
@@ -328,9 +319,8 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
                 </tr>
               </thead>
               <tbody>
-                {results.map(({ line, setup: s, row, f }, idx) => {
+                {results.map(({ line, setup: s, row, f }) => {
                   const choice = line.plan;
-                  const first = idx === 0 || results[idx - 1].line.plan.id !== choice.id;
                   const r = row.result;
                   const isOpen = open.has(line.key);
                   const allWin = row.path.reduce((x, st) => x * st.p, 1);
@@ -340,13 +330,13 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
                     <Fragment key={line.key}>
                       <tr
                         onClick={() => setOpen(prev => { const next = new Set(prev); if (isOpen) next.delete(line.key); else next.add(line.key); return next; })}
-                        className={`cursor-pointer hover:bg-slate-800/50 ${first ? 'border-t border-slate-700' : ''}`}
+                        className="border-b border-slate-800 cursor-pointer hover:bg-slate-800/50"
                       >
                         <td className="py-2 pr-3 text-slate-200">
                           <span className="flex items-center gap-1">
                             {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                            {first && choice.label}
-                            {first && verify.length > 0 && (
+                            {choice.label}
+                            {verify.length > 0 && (
                               <span title={`Still to confirm:\n${[...new Set(verify)].join('\n')}`}><AlertTriangle size={12} className="text-amber-400" /></span>
                             )}
                           </span>
