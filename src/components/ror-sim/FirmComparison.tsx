@@ -32,7 +32,7 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget, on
   const [rows, setRows] = useState<Record<string, CompareRow>>({});
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [ranWith, setRanWith] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
   const workerRef = useRef<Worker | null>(null);
   const requestRef = useRef(0);
   useEffect(() => () => workerRef.current?.terminate(), []);
@@ -65,7 +65,7 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget, on
     workerRef.current = worker;
     const requestId = ++requestRef.current;
     setRows({});
-    setOpen(null);
+    setOpen(new Set());
     setProgress({ done: 0, total: ticked.length });
     setRanWith(runKey);
     worker.onmessage = (e: MessageEvent<CompareMessage>) => {
@@ -160,11 +160,11 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget, on
                 const r = row.result;
                 const s = choice.setup;
                 const pass = r.eval.pass.p;
-                const isOpen = open === choice.id;
+                const isOpen = open.has(choice.id);
                 const allWin = row.path.reduce((x, st) => x * st.p, 1);
                 return (
                   <Fragment key={choice.id}>
-                    <tr onClick={() => setOpen(isOpen ? null : choice.id)} className="border-b border-slate-800 cursor-pointer hover:bg-slate-800/50">
+                    <tr onClick={() => setOpen(prev => { const next = new Set(prev); if (isOpen) next.delete(choice.id); else next.add(choice.id); return next; })} className="border-b border-slate-800 cursor-pointer hover:bg-slate-800/50">
                       <td className="py-2 pr-3 text-slate-200">
                         <span className="flex items-center gap-1">
                           {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
