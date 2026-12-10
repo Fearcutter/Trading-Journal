@@ -43,6 +43,21 @@ export interface Settings {
   backtestGroups?: BacktestGroup[];
   /** Risk of Ruin & EV Simulator: saved firm setups. */
   rorSetups?: SimSetup[];
+  /** Risk of Ruin & EV Simulator: named, saved firm comparisons. */
+  firmComparisons?: SavedFirmComparison[];
+}
+
+/** A firm comparison you saved: which plans, their versions, and your numbers for them. */
+export interface SavedFirmComparison {
+  id: string;
+  name: string;
+  ticked: string[];
+  targets: Record<string, number>;
+  prices: Record<string, number>;
+  contracts: Record<string, number>;
+  rules: Record<string, number>;
+  extras: { id: string; of: string }[];
+  budget?: number;
 }
 
 export interface BacktestGroup {

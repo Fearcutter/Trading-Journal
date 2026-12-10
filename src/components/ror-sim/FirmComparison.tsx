@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight, Loader2, Play } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, Loader2, Play, Save, Trash2 } from 'lucide-react';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
 import NumberInput from '../ui/NumberInput';
@@ -9,26 +9,24 @@ import { money, pct } from '../../utils/ror-sim/format';
 import type { SimSetup } from '../../utils/ror-sim/types';
 import type { StrategyResult } from '../../utils/ror-sim/summary';
 import type { CompareMessage, CompareRequest, CompareRow } from '../../workers/firm-compare.worker';
+import type { SavedFirmComparison } from '../../types/settings';
+import { useSettings } from '../../context/SettingsContext';
 
 const STORE_KEY = 'rorSim.compare';
 const MONTH_DAYS = 20;
 
-interface Saved {
-  ticked: string[];
-  /** Your own max target per trade, by plan. */
-  targets: Record<string, number>;
-  /** What you actually pay, by row (plan, or plan@version). */
-  prices: Record<string, number>;
-  /** The firm's real contract limit, by plan. */
-  contracts: Record<string, number>;
-  /** Money you're willing to spend on accounts. Missing = the simulator's budget below. */
-  budget?: number;
+/**
+ * What's on screen. Targets and contract limits are by plan; prices and best-day rules by line
+ * (plan, or plan@version; a rule of 0 = none, missing = the firm's own). Budget missing = the simulator's.
+ */
+interface Saved extends Omit<SavedFirmComparison, 'id' | 'name'> {
   sort: SortKey;
-  /** Your evaluation best-day rule, by line (%). 0 = no rule. Missing = the firm's own rule. */
-  rules: Record<string, number>;
-  /** Extra versions of a plan (same plan, its own best-day rule and price). */
-  extras: { id: string; of: string }[];
+  /** The saved comparison this was loaded from or last saved as. */
+  loadedId?: string;
 }
+
+const CONTENT_KEYS = ['ticked', 'targets', 'prices', 'contracts', 'rules', 'extras', 'budget'] as const;
+const contentOf = (s: Saved | SavedFirmComparison) => Object.fromEntries(CONTENT_KEYS.map(k => [k, s[k]])) as Omit<SavedFirmComparison, 'id' | 'name'>;
 
 type SortKey = 'perAccount' | 'perMonth' | 'budget' | 'fromBudget';
 const SORTS: { key: SortKey; label: string }[] = [
@@ -88,7 +86,10 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
   onOpen: (setup: SimSetup, maxTarget: number | null) => void;
 }) {
   const choices = useFirmChoices();
+  const { firmComparisons, updateSettings } = useSettings();
+  const library = firmComparisons ?? [];
   const [saved, setSavedRaw] = useState<Saved>(load);
+  const [saveName, setSaveName] = useState(() => library.find(x => x.id === saved.loadedId)?.name ?? '');
   const [showPicker, setShowPicker] = useState(saved.ticked.length === 0);
   const [rows, setRows] = useState<Record<string, CompareRow>>({});
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -122,6 +123,32 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
     delete prices[key];
     delete rules[key];
     setSaved({ ...saved, prices, rules, extras: saved.extras.filter(x => `${x.of}@${x.id}` !== key) });
+  };
+
+  const current = library.find(x => x.id === saved.loadedId);
+  const unsaved = !current || JSON.stringify(contentOf(current)) !== JSON.stringify(contentOf(saved));
+  const loadComparison = (id: string) => {
+    const c = library.find(x => x.id === id);
+    if (!c) return;
+    setSaved({ ...saved, ...contentOf(c), loadedId: c.id });
+    setSaveName(c.name);
+    setShowPicker(false);
+  };
+  const saveComparison = () => {
+    const name = saveName.trim();
+    if (!name) return;
+    // Same name as the one loaded (or another saved one) = overwrite it
+    const existing = library.find(x => x.name.toLowerCase() === name.toLowerCase());
+    const id = existing?.id ?? `cmp-${library.length + 1}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    const entry: SavedFirmComparison = { id, name, ...contentOf(saved) };
+    updateSettings({ firmComparisons: existing ? library.map(x => (x.id === id ? entry : x)) : [...library, entry] });
+    setSaved({ ...saved, loadedId: id });
+  };
+  const deleteComparison = () => {
+    if (!current) return;
+    updateSettings({ firmComparisons: library.filter(x => x.id !== current.id) });
+    setSaved({ ...saved, loadedId: undefined });
+    setSaveName('');
   };
 
   const byFirm = useMemo(() => {
@@ -181,6 +208,33 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
           and aims for the biggest target the rules allow, leaving the minimum for each qualifying day still needed. One trade a day, from the evaluation through every payout.
           No commissions or slippage. Contracts are counted at your risk per contract ({money(riskPerContract)}) from "Your odds" below.
         </p>
+      </div>
+
+      <div className="flex items-end gap-2 flex-wrap rounded-lg border border-slate-700 p-3">
+        <label className="space-y-1">
+          <span className="block text-xs text-slate-400">Saved comparisons</span>
+          <select className={`${fieldCls} min-w-56`} value={current?.id ?? ''} onChange={e => loadComparison(e.target.value)}>
+            <option value="">{library.length ? 'Load one…' : 'None saved yet'}</option>
+            {library.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        </label>
+        <label className="space-y-1">
+          <span className="block text-xs text-slate-400">Save this comparison as</span>
+          <input
+            className={`${fieldCls} w-56`} value={saveName} placeholder="e.g. 50K: 40% vs 50%"
+            onChange={e => setSaveName(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') saveComparison(); }}
+          />
+        </label>
+        <Button size="sm" variant="secondary" onClick={saveComparison} disabled={!saveName.trim() || ticked.length === 0}>
+          <Save size={14} /> {library.some(x => x.name.toLowerCase() === saveName.trim().toLowerCase()) ? 'Update' : 'Save'}
+        </Button>
+        {current && (
+          <Button size="sm" variant="secondary" onClick={() => { if (confirm(`Delete the saved comparison "${current.name}"?`)) deleteComparison(); }}>
+            <Trash2 size={14} /> Delete
+          </Button>
+        )}
+        {current && unsaved && <span className="text-xs text-amber-300 pb-2">Changed since "{current.name}" was saved</span>}
       </div>
 
       <div>
@@ -306,7 +360,7 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
                   <th className="py-2 pr-3 font-medium">Eval best day</th>
                   <th className="py-2 pr-3 font-medium">Price</th>
                   <th className="py-2 pr-3 font-medium">Pass eval</th>
-                  <th className="py-2 pr-3 font-medium">At least 1 payout</th>
+                  {[1, 2, 3, 4, 5].map(k => <th key={k} className="py-2 pr-2 font-medium" title={`Chance of at least ${k} payout${k === 1 ? '' : 's'} per account bought`}>{k}+ payout{k === 1 ? '' : 's'}</th>)}
                   <th className="py-2 pr-3 font-medium">Avg paid to you</th>
                   <th className="py-2 pr-3 font-medium">Net per account</th>
                   <th className="py-2 pr-3 font-medium">Net from {money(budget)}</th>
@@ -344,7 +398,7 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
                         <td className={cell}>{s.instant ? 'No eval' : bestText(s.eval.consistencyPct)}</td>
                         <td className={cell}>{money(s.eval.fee)}{s.eval.billing === 'monthly' ? '/mo' : ''}{s.funded.activationFee > 0 ? ` + ${money(s.funded.activationFee)}` : ''}</td>
                         <td className={cell}>{s.instant ? 'Instant' : pct(f.pass)}</td>
-                        <td className={cell}>{pct(r.funded.atLeast[0].p)}</td>
+                        {r.funded.atLeast.map((p, k) => <td key={k} className={`py-2 pr-2 font-mono ${k ? 'text-slate-400' : ''}`}>{pct(p.p)}</td>)}
                         <td className={cell}>{money(f.kept)}</td>
                         <td className={`${cell} font-semibold ${r.money.perEval.mean >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{money(r.money.perEval.mean)}</td>
                         <td className={`${cell} font-semibold ${(row.budget?.mean ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{row.budget ? money(row.budget.mean) : "Can't afford"}</td>
@@ -357,7 +411,7 @@ export default function FirmComparison({ riskPerContract, runs, seed, budget: pa
                       </tr>
                       {isOpen && (
                         <tr className="border-b border-slate-800 bg-slate-900/40">
-                          <td colSpan={14} className="p-3 space-y-3">
+                          <td colSpan={18} className="p-3 space-y-3">
                             <div className="flex gap-6 flex-wrap text-xs text-slate-400">
                               <span>Avg payouts per account: <span className="font-mono text-slate-200">{(r.funded.avgPayouts * f.pass).toFixed(2)}</span></span>
                               <span>Back per $1 of fees: <span className="font-mono text-slate-200">${r.money.perDollar.toFixed(2)}</span></span>
