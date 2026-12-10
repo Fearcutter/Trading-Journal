@@ -134,7 +134,7 @@ export const DEFAULT_STRATEGIES: Strategy[] = [
   },
   {
     id: 'G', name: 'G · All-in coin flip',
-    description: 'Risk the whole room to the floor on every trade (as far as the contract and daily loss limits allow), aiming for the biggest target the rules allow: what is left to the goal, no more than the best-day rule permits. On qualifying days the target is the minimum qualifying day.',
+    description: 'Risk the whole room to the floor on every trade (as far as the contract and daily loss limits allow), aiming for the biggest target the rules allow: what is left to the goal, minus the minimum days still needed after today (they make the rest), and no more than the best-day rule permits. After the goal, the target is the minimum qualifying day.',
     build: plan(0, 0, { allIn: true }),
     afterPayout: plan(0, 0, { allIn: true }),
   },

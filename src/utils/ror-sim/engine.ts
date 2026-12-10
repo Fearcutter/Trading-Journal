@@ -199,6 +199,8 @@ export interface PlanState {
   cycleWins: number;
   /** Profit so far this payout cycle (all-in sizing). Missing = 0. */
   cycleProfit?: number;
+  /** Qualifying days so far this payout cycle (all-in sizing). Missing = 0. */
+  cycleDays?: number;
 }
 
 /** The trade a strategy takes next on a funded account. */
@@ -206,7 +208,9 @@ export function choosePlan(strategy: Strategy, qualify: TradePlan, ctx: Pick<Ctx
   if (strategy.build.allIn) {
     const cycleProfit = st.cycleProfit ?? 0;
     const profitShort = Math.max(0, cycleProfitNeeded(ctx.setup.funded, st.payoutsTaken) - cycleProfit);
-    return allInPlan(strategy.build, ctx.setup, ctx.odds, { stage: st.stage, room: st.room, remaining: st.remaining, cycleProfit, profitShort });
+    return allInPlan(strategy.build, ctx.setup, ctx.odds, {
+      stage: st.stage, room: st.room, remaining: st.remaining, cycleProfit, profitShort, qualifyingDays: st.cycleDays ?? 0,
+    });
   }
   // A fixed strategy that doesn't switch to the qualifying trade plays the same trade throughout
   if (strategy.fixed && !strategy.useQualify) return strategy.build;
@@ -246,7 +250,7 @@ export function runFunded(ctx: Ctx, strategy: Strategy, qualify: TradePlan, rand
   const pureFixed = !!strategy.fixed && !strategy.useQualify;
   const planFor = (st: 'build' | 'qualify', dayPL = 0): TradePlan => choosePlan(strategy, qualify, ctx, {
     stage: st, room: acct.room, remaining: targetBalance(setup, acct.floor, paidSoFar()) - acct.balance,
-    payoutsTaken: paidSoFar(), cycleWins, cycleProfit: cycleProfit + dayPL,
+    payoutsTaken: paidSoFar(), cycleWins, cycleProfit: cycleProfit + dayPL, cycleDays,
   });
 
   for (let day = 1; day <= FUNDED_DAY_LIMIT; day++) {

@@ -174,6 +174,12 @@ describe('coin flip and all-in sizing', () => {
     expect(allInTrade(LUCID_FLEX_50K, coin, { stage: 'eval', room: 2000, remaining: 3000, cycleProfit: 0 }, 1000)?.reward).toBe(1000);
   });
 
+  it('Lucid Flex 50K funded: $3,400 on day 1, leaving $150 for each of the 4 days still needed, then $150 a day', () => {
+    expect(allInTrade(LUCID_FLEX_50K, coin, { stage: 'build', room: 2000, remaining: 4000, cycleProfit: 0, qualifyingDays: 0 })).toEqual({ risk: 2000, reward: 3400 });
+    expect(allInTrade(LUCID_FLEX_50K, coin, { stage: 'build', room: 2000, remaining: 600, cycleProfit: 3400, qualifyingDays: 1 })).toEqual({ risk: 2000, reward: 150 });
+    expect(allInTrade(LUCID_FLEX_50K, coin, { stage: 'build', room: 2000, remaining: 450, cycleProfit: 3550, qualifyingDays: 2 })).toEqual({ risk: 2000, reward: 150 });
+  });
+
   it('qualifying days aim for the minimum qualifying day', () => {
     expect(allInTrade(LUCID_FLEX_50K, coin, { stage: 'qualify', room: 2000, remaining: 0, cycleProfit: 4000 })).toEqual({ risk: 2000, reward: 150 });
   });

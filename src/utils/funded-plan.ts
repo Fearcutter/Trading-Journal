@@ -69,7 +69,7 @@ export function nextTrade(account: ApexAccount, tracked: TrackedAccount): NextTr
     const stage = tracked.balance < tracked.goalBalance - 1e-9 ? 'build' : 'qualify';
     trade = choosePlan(plan.strategy, plan.qualify, { setup: rules, odds: plan.odds }, {
       stage, room: tracked.room, remaining: tracked.goalBalance - tracked.balance,
-      payoutsTaken: tracked.payoutsTaken, cycleWins: tracked.cycleWins, cycleProfit: tracked.cycleProfit,
+      payoutsTaken: tracked.payoutsTaken, cycleWins: tracked.cycleWins, cycleProfit: tracked.cycleProfit, cycleDays: tracked.cycleQualifyingDays,
     });
     const fixed = plan.strategy.fixed && !plan.strategy.useQualify;
     phase = fixed ? 'Same size every trade'

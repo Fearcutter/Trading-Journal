@@ -129,7 +129,7 @@ function AllInNote({ setup, odds, evaluation }: { setup: SimSetup; odds: Odds; e
   ];
   const target = evaluation
     ? `what is left to the ${money(setup.eval.profitTarget)} target${setup.eval.consistencyPct !== null ? `, and no more than ${setup.eval.consistencyPct}% of it (${money((setup.eval.consistencyPct / 100) * setup.eval.profitTarget)}) for the best-day rule` : ''}`
-    : `what is left to the payout goal${setup.funded.consistencyPct !== null ? `, and no more than ${setup.funded.consistencyPct}% of the cycle's profit for the best-day rule` : ''}; on qualifying days, ${money(Math.max(setup.funded.minDayProfit, 10))}`;
+    : `what is left to the payout goal, less ${money(Math.max(setup.funded.minDayProfit, 10))} for each of the ${setup.funded.minDaysPerPayout} qualifying days still needed after today${setup.funded.consistencyPct !== null ? `, and no more than ${setup.funded.consistencyPct}% of the cycle's profit for the best-day rule` : ''}; on qualifying days, ${money(Math.max(setup.funded.minDayProfit, 10))}`;
   return (
     <p className="text-xs text-slate-500">
       One trade a day. Risk: the smallest of {limits.join(', ')}. Target: {target}.

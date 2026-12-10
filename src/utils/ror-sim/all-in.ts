@@ -11,6 +11,8 @@ export interface AllInState {
   cycleProfit: number;
   /** Funded: profit this cycle still short of the firm's minimum cycle profit. Missing = 0. */
   profitShort?: number;
+  /** Funded: qualifying days already made this payout cycle. Missing = 0. */
+  qualifyingDays?: number;
 }
 
 const down10 = (x: number) => Math.floor(x / 10 + 1e-9) * 10;
@@ -38,12 +40,20 @@ export function allInTrade(setup: SimSetup, odds: Odds, st: AllInState, maxTarge
     caps.push(down10((setup.funded.consistencyPct / 100) * (st.cycleProfit + need)));
   }
   if (maxTarget) caps.push(maxTarget);
-  const capped = need > 1e-9 ? Math.min(up10(need), ...caps) : 0;
+  // Funded: the qualifying days still needed after today each make the minimum day, so leave
+  // that much of the goal to them instead of aiming for all of it today
+  const minDay = up10(Math.max(setup.funded.minDayProfit, 10));
+  let aim = need;
+  if (!evalStage) {
+    const daysLeft = Math.max(1, setup.funded.minDaysPerPayout - (st.qualifyingDays ?? 0));
+    aim = Math.max(minDay, need - (daysLeft - 1) * minDay);
+  }
+  const capped = need > 1e-9 ? Math.min(up10(aim), ...caps) : 0;
 
   let reward: number;
   if (st.stage === 'qualify') {
     // A qualifying day: the minimum day, or more if the cycle is still short of its minimum profit
-    reward = Math.max(up10(Math.max(setup.funded.minDayProfit, 10)), capped);
+    reward = Math.max(minDay, capped);
   } else {
     if (need <= 1e-9) return null;
     reward = capped;
