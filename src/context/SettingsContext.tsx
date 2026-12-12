@@ -282,12 +282,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   return (
     <SettingsContext.Provider value={{
       ...settings,
+      // Mirrored: everything that reads or edits the AGAINST list uses the FOR list instead
+      ...(settings.mirrorConfluences ? { confluencesAgainst: settings.confluences } : {}),
       addConfluence,
       removeConfluence,
       reorderConfluences,
-      addConfluenceAgainst,
-      removeConfluenceAgainst,
-      reorderConfluencesAgainst,
+      addConfluenceAgainst: settings.mirrorConfluences ? addConfluence : addConfluenceAgainst,
+      removeConfluenceAgainst: settings.mirrorConfluences ? removeConfluence : removeConfluenceAgainst,
+      reorderConfluencesAgainst: settings.mirrorConfluences ? reorderConfluences : reorderConfluencesAgainst,
       addSetupType,
       removeSetupType,
       reorderSetupTypes,

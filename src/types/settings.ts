@@ -19,7 +19,10 @@ export interface DashboardWidgetConfig {
 
 export interface Settings {
   confluences: string[];
+  /** The AGAINST list as stored; while `mirrorConfluences` is on it's kept but not used. */
   confluencesAgainst: string[];
+  /** AGAINST uses the same list as FOR, so editing FOR changes both. */
+  mirrorConfluences?: boolean;
   setupTypes: string[];
   grades: string[];
   instruments: Instrument[];

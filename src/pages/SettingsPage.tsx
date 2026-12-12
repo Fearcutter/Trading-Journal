@@ -14,6 +14,7 @@ import { Plus, X, Download, Upload, Trash2, HardDrive, AlertTriangle, GripVertic
 import toast from 'react-hot-toast';
 import { v4 as uuidv4 } from 'uuid';
 import type { CustomCategory } from '../types/settings';
+import Checkbox from '../components/ui/Checkbox';
 import { confluenceGroupOf } from '../utils/custom-field-groups';
 import { DndContext, closestCenter, DragOverlay, type DragStartEvent, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from '@dnd-kit/sortable';
@@ -206,14 +207,46 @@ function CategorySectionsManager({ settings }: { settings: ReturnType<typeof use
       );
     }
     if (id === 'confluencesAgainst') {
+      const mirrored = !!settings.mirrorConfluences;
       return (
-        <ListManager
-          title="Confluences (AGAINST)"
-          items={settings.confluencesAgainst}
-          onAdd={settings.addConfluenceAgainst}
-          onRemove={settings.removeConfluenceAgainst}
-          onReorder={settings.reorderConfluencesAgainst}
-        />
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <Checkbox
+              id="mirror-confluences"
+              label="Same as FOR"
+              checked={mirrored}
+              onCheckedChange={checked => settings.updateSettings({ mirrorConfluences: checked || undefined })}
+            />
+            <span className="text-xs text-slate-500">
+              {mirrored
+                ? 'AGAINST mirrors your FOR list. Edit FOR to change both.'
+                : 'Use the same confluences for FOR and AGAINST.'}
+            </span>
+          </div>
+          {mirrored ? (
+            <div>
+              <h3 className="text-sm font-medium text-slate-300 mb-2">Confluences (AGAINST)</h3>
+              {settings.confluences.length === 0 ? (
+                <p className="text-sm text-slate-500">Your FOR list is empty.</p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {settings.confluences.map(c => (
+                    <span key={c} className="px-2 py-1 rounded-md bg-slate-700/60 text-sm text-slate-300">{c}</span>
+                  ))}
+                </div>
+              )}
+              <p className="text-xs text-slate-500 mt-2">Your own AGAINST list is kept. Untick to bring it back.</p>
+            </div>
+          ) : (
+            <ListManager
+              title="Confluences (AGAINST)"
+              items={settings.confluencesAgainst}
+              onAdd={settings.addConfluenceAgainst}
+              onRemove={settings.removeConfluenceAgainst}
+              onReorder={settings.reorderConfluencesAgainst}
+            />
+          )}
+        </div>
       );
     }
     const cat = (settings.customCategories || []).find(c => c.id === id);
