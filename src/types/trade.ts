@@ -48,8 +48,14 @@ export interface Trade {
   overlap?: boolean;
   customFields?: Record<string, string[]>;
   accountIds?: string[];
-  /** Exact $ result on an account when it differs from dollarPL × the account's copy size, by account id. */
+  /** Exact $ result on an account, after commissions, when it differs from the net result × the account's copy size, by account id. */
   accountPL?: Record<string, number>;
+  /** Commission and fees in $ for the trade as logged, fixed when saved. Missing = not recorded. dollarPL stays before commission. */
+  commission?: number;
+  /** The commission was typed in, not taken from the rates in Settings. */
+  commissionManual?: boolean;
+  /** Commission on each account at 1× copy size, by account id (firms charge different rates). */
+  accountCommission?: Record<string, number>;
   sessionId?: string;
   /** A trade the user would have taken but didn't (not traded on any account). Kept out of real stats. */
   potential?: boolean;
@@ -94,6 +100,9 @@ export interface TradeFormData {
   customFields?: Record<string, string[]>;
   accountIds?: string[];
   accountPL?: Record<string, number>;
+  commission?: number;
+  commissionManual?: boolean;
+  accountCommission?: Record<string, number>;
   pointsPL?: number;
   dollarPL?: number;
   riskReward?: number;

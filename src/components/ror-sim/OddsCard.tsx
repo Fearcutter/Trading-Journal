@@ -8,6 +8,7 @@ import { useTrades } from '../../context/TradeContext';
 import { useLiveSession } from '../../context/LiveSessionContext';
 import { useBacktest } from '../../context/BacktestContext';
 import { useSettings } from '../../context/SettingsContext';
+import { netPL } from '../../utils/pl-helpers';
 import { edgeStats, tradesToDays } from '../../utils/prop-ev';
 import { money, pct } from '../../utils/ror-sim/format';
 import type { Odds } from '../../utils/ror-sim/types';
@@ -38,8 +39,12 @@ export default function OddsCard({ odds, onChange, evalRisk }: { odds: Odds; onC
     const list = trades.filter(t => (t.sessionId ? ids.has(t.sessionId) : ids.has(STANDALONE)));
     const { days, used, skipped } = tradesToDays(list);
     const stats = edgeStats(days.flat());
-    const dollars = list.map(t => t.dollarPL).filter(Number.isFinite);
+    const dollars = list.map(netPL).filter(Number.isFinite);
+    const charged = list.filter(t => t.commission !== undefined && t.contracts > 0);
+    const chargedContracts = charged.reduce((s, t) => s + t.contracts, 0);
     return {
+      // R is the price move alone, so commission is passed on separately
+      commissionPerContract: chargedContracts ? Math.round(charged.reduce((s, t) => s + t.commission!, 0) / chargedContracts * 100) / 100 : null,
       stats, used, skipped,
       perDay: days.length ? used / days.length : 0,
       avgDollar: dollars.length ? dollars.reduce((s, x) => s + x, 0) / dollars.length : 0,
@@ -78,10 +83,12 @@ export default function OddsCard({ odds, onChange, evalRisk }: { odds: Odds; onC
                 <div><p className="text-xs text-slate-500">Trades used</p><p className="font-mono text-slate-50">{journal.used}</p>{journal.skipped > 0 && <p className="text-[11px] text-slate-500">{journal.skipped} without a stop left out</p>}</div>
               </div>
               <div className="flex items-center gap-3 flex-wrap">
-                <Button size="sm" onClick={() => onChange({ ...odds, winRate: Math.round(journal.stats.winRate * 1000) / 1000, rewardRisk: Math.round(journal.rewardRisk * 100) / 100 })}>
+                <Button size="sm" onClick={() => onChange({ ...odds, winRate: Math.round(journal.stats.winRate * 1000) / 1000, rewardRisk: Math.round(journal.rewardRisk * 100) / 100, ...(journal.commissionPerContract !== null ? { commissionPerContract: journal.commissionPerContract } : {}) })}>
                   Use this win rate and reward:risk
                 </Button>
-                <p className="text-xs text-slate-500">Your journal doesn't record commissions separately: enter them below. You can still change any number after.</p>
+                <p className="text-xs text-slate-500">{journal.commissionPerContract !== null
+                    ? `R is before commissions, so your average of $${journal.commissionPerContract.toFixed(2)} per contract is filled in below too.`
+                    : 'These trades have no commissions recorded: enter them below.'} You can still change any number after.</p>
               </div>
             </>
           ))}

@@ -572,6 +572,7 @@ function TradeLogTab({ trades, sessionId, onTradeSubmit, skippedTradeIds, locked
             }}
             submitLabel="Save to Session"
             hideAccounts
+            backtest
           />
         </div>
       )}

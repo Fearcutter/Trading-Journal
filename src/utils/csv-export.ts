@@ -1,11 +1,12 @@
 import type { Trade } from '../types/trade';
 import type { CustomCategory } from '../types/settings';
+import { netPL } from './pl-helpers';
 
 export function exportTradesToCSV(trades: Trade[], customCategories: CustomCategory[] = []): string {
   const headers = [
     'Date', 'Time', 'Instrument', 'Direction', 'Entry', 'Stop Loss',
     'Take Profit', 'Exit Price', 'Contracts', 'Result', 'Points P&L',
-    'Dollar P&L', 'R:R', 'MAE', 'MFE', 'Drawback from 1R', 'Drawback from 2R', 'iFVG Size',
+    'Dollar P&L', 'Commission', 'Net P&L', 'R:R', 'MAE', 'MFE', 'Drawback from 1R', 'Drawback from 2R', 'iFVG Size',
     'Overlap',
     'Setup Type', 'Confluences', 'Confluences Against', 'Emotion Before',
     'Emotion After', 'Grade', 'Pre-Trade Notes', 'Post-Trade Notes', 'Tags',
@@ -26,6 +27,8 @@ export function exportTradesToCSV(trades: Trade[], customCategories: CustomCateg
       t.result,
       t.pointsPL,
       t.dollarPL,
+      t.commission ?? '',
+      netPL(t),
       t.riskReward,
       t.mae ?? '',
       t.mfe ?? '',

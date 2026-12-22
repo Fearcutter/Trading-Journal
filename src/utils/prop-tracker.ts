@@ -1,4 +1,5 @@
 import type { Trade } from '../types/trade';
+import { netPL } from './pl-helpers';
 import {
   Account, playDay, consistencyOk, countsTowardPayout, payoutCycleReady, payoutAvailable, cycleProfitNeeded,
   TRADING_DAYS_PER_MONTH, type FirmConfig,
@@ -72,7 +73,7 @@ export function evalFees(cfg: FirmConfig, days: number): number {
  */
 export function applyCopySettings(trades: Trade[], settings: { ratio?: number; dailyCap?: number }): { trades: Trade[]; skipped: number } {
   const ratio = settings.ratio ?? 1;
-  const scaled = ratio === 1 ? trades : trades.map(t => ({ ...t, dollarPL: (t.dollarPL || 0) * ratio }));
+  const scaled = ratio === 1 ? trades : trades.map(t => ({ ...t, dollarPL: (t.dollarPL || 0) * ratio, commission: t.commission && t.commission * ratio }));
   const cap = settings.dailyCap;
   if (!cap || cap <= 0) return { trades: scaled, skipped: 0 };
   const kept: Trade[] = [];
@@ -82,7 +83,7 @@ export function applyCopySettings(trades: Trade[], settings: { ratio?: number; d
     for (const t of day) {
       if (total >= cap) { skipped++; continue; }
       kept.push(t);
-      total += t.dollarPL || 0;
+      total += netPL(t) || 0;
     }
   }
   return { trades: kept, skipped };
@@ -104,7 +105,7 @@ export function trackEval(trades: Trade[], cfg: FirmConfig, copied: Trade[] = []
       ignoredTrades += dayTrades.length;
       continue;
     }
-    const { pl, blown, stoppedAt } = playDay(acct, dayTrades.map(t => t.dollarPL || 0), x => x, ev.dailyLossLimit);
+    const { pl, blown, stoppedAt } = playDay(acct, dayTrades.map(t => netPL(t) || 0), x => x, ev.dailyLossLimit);
     const ignored = stoppedAt === null ? 0 : dayTrades.length - stoppedAt - 1;
     ignoredTrades += ignored;
     dayResults.push({ date, pl, ignored, dailyLimitHit: !blown && stoppedAt !== null });
@@ -223,7 +224,7 @@ export function trackFunded(trades: Trade[], cfg: FirmConfig, payouts: PracticeP
   for (const { date, trades: dayTrades } of allDays) {
     applyPayouts(days);
     if (status !== 'active') { ignoredTrades += dayTrades.length; continue; }
-    const { pl, blown, stoppedAt } = playDay(acct, dayTrades.map(t => t.dollarPL || 0), x => x, f.dailyLossLimit);
+    const { pl, blown, stoppedAt } = playDay(acct, dayTrades.map(t => netPL(t) || 0), x => x, f.dailyLossLimit);
     const ignored = stoppedAt === null ? 0 : dayTrades.length - stoppedAt - 1;
     ignoredTrades += ignored;
     lastDay = { date, pl, ignored, dailyLimitHit: !blown && stoppedAt !== null };

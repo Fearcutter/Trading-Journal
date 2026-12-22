@@ -1,5 +1,6 @@
 import { ResponsiveContainer, ScatterChart, Scatter, XAxis, YAxis, Tooltip, CartesianGrid, ZAxis } from 'recharts';
 import type { Trade } from '../../types/trade';
+import { netPL } from '../../utils/pl-helpers';
 
 interface Props {
   trades: Trade[];
@@ -7,8 +8,8 @@ interface Props {
 
 export default function MFEMAEScatterPlot({ trades }: Props) {
   const withData = trades.filter(t => t.mae != null && t.mfe != null);
-  const wins = withData.filter(t => t.result === 'win').map(t => ({ mae: t.mae, mfe: t.mfe, pl: t.dollarPL }));
-  const losses = withData.filter(t => t.result !== 'win').map(t => ({ mae: t.mae, mfe: t.mfe, pl: t.dollarPL }));
+  const wins = withData.filter(t => t.result === 'win').map(t => ({ mae: t.mae, mfe: t.mfe, pl: netPL(t) }));
+  const losses = withData.filter(t => t.result !== 'win').map(t => ({ mae: t.mae, mfe: t.mfe, pl: netPL(t) }));
 
   return (
     <div className="bg-slate-800 border border-slate-700 rounded-xl p-4">

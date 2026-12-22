@@ -9,6 +9,7 @@ import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import Card from '../components/ui/Card';
 import Modal from '../components/ui/Modal';
+import CommissionsCard from '../components/settings/CommissionsCard';
 import CoachAccessCard from '../components/settings/CoachAccessCard';
 import { Plus, X, Download, Upload, Trash2, HardDrive, AlertTriangle, GripVertical } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -518,6 +519,8 @@ export default function SettingsPage() {
           ))}
         </div>
       </Card>
+
+      <CommissionsCard />
 
       {/* Data Management */}
       <Card>

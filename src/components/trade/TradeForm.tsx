@@ -3,6 +3,10 @@ import { DEFAULT_POTENTIAL_REASONS, type TradeFormData, type TradeDirection, typ
 import { useSettings } from '../../context/SettingsContext';
 import { useApexAccounts } from '../../context/ApexAccountContext';
 import { calculatePointsPL, calculateDollarPL, calculateRiskReward, computeResult } from '../../utils/pnl-calculator';
+import { accountsOf, autoCommission } from '../../utils/commissions';
+import { accountTradePL } from '../../utils/funded-tracker';
+import { netPL } from '../../utils/pl-helpers';
+import { formatCurrency } from '../../utils/formatters';
 import Input from '../ui/Input';
 import Select from '../ui/Select';
 import Button from '../ui/Button';
@@ -21,6 +25,8 @@ interface TradeFormProps {
   hideAccounts?: boolean;
   /** Show the Taken | Potential switch (live trades only). */
   allowPotential?: boolean;
+  /** A backtest trade: only charged commission when Settings says to. */
+  backtest?: boolean;
 }
 
 function getDefaultFormData(settings: { defaultInstrument: string; defaultContracts: number; tradingTimezone: string }): TradeFormData {
@@ -61,7 +67,7 @@ function getDefaultFormData(settings: { defaultInstrument: string; defaultContra
   };
 }
 
-export default function TradeForm({ initialData, onSubmit, submitLabel = 'Save Trade', sessionId, hideAccounts, allowPotential }: TradeFormProps) {
+export default function TradeForm({ initialData, onSubmit, submitLabel = 'Save Trade', sessionId, hideAccounts, allowPotential, backtest }: TradeFormProps) {
   const settings = useSettings();
   const { accounts } = useApexAccounts();
   const activeAccounts = useMemo(() => accounts.filter(a => a.status === 'active'), [accounts]);
@@ -117,6 +123,25 @@ export default function TradeForm({ initialData, onSubmit, submitLabel = 'Save T
   }, [form.entry, form.stopLoss, form.takeProfit, form.exitPrice, form.direction, form.contracts, instrument]);
 
 
+  // Commission: typed, else the one saved with the trade, else worked out from the rates in Settings
+  const [commissionText, setCommissionText] = useState(() =>
+    initialData?.commissionManual && initialData.commission !== undefined ? String(initialData.commission) : '');
+  const commissionAccounts = form.potential ? [] : accountsOf({ accountIds: selectedAccountIds }, accounts);
+  const chargesUnchanged = initialData?.commission !== undefined && !initialData.commissionManual
+    && initialData.instrument === form.instrument && initialData.contracts === form.contracts
+    && !!initialData.potential === !!form.potential
+    && [...(initialData.accountIds ?? [])].sort().join() === [...selectedAccountIds].sort().join();
+  const autoCharge = !Number(form.exitPrice) || (backtest && !settings.commissions?.backtests && !chargesUnchanged)
+    ? {}
+    : chargesUnchanged
+      ? { commission: initialData.commission, accountCommission: initialData.accountCommission }
+      : autoCommission(settings.commissions, settings.instruments, form, commissionAccounts);
+  const typedCommission = commissionText.trim() !== '' && Number.isFinite(Number(commissionText)) ? Math.abs(Number(commissionText)) : undefined;
+  const charge = typedCommission !== undefined
+    ? { commission: typedCommission, commissionManual: true, accountCommission: undefined }
+    : { commission: autoCharge.commission, commissionManual: undefined, accountCommission: autoCharge.accountCommission };
+  const net = computed ? netPL({ dollarPL: computed.dollarPL, commission: charge.commission }) : 0;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSubmit({
@@ -124,6 +149,7 @@ export default function TradeForm({ initialData, onSubmit, submitLabel = 'Save T
       pointsPL: computed?.pointsPL ?? 0,
       dollarPL: computed?.dollarPL ?? 0,
       riskReward: computed?.rr ?? 0,
+      ...charge,
       ifvgSize: form.ifvgSize === '' ? undefined : Number(form.ifvgSize),
       mae: form.mae === '' ? undefined : Number(form.mae),
       mfe: form.mfe === '' ? undefined : Number(form.mfe),
@@ -251,7 +277,7 @@ export default function TradeForm({ initialData, onSubmit, submitLabel = 'Save T
           {selectedAccountIds.length > 1 && (
             <div className="pt-2 space-y-1">
               <p className="text-xs text-slate-500">
-                $ on each account (optional): leave blank to use this trade's result × the account's copy size.
+                $ on each account (optional): after commissions. Leave blank to use this trade's result less the account's commission, × its copy size.
               </p>
               <div className="flex flex-wrap gap-2">
                 {activeAccounts.filter(a => selectedAccountIds.includes(a.id)).map(acc => (
@@ -262,7 +288,7 @@ export default function TradeForm({ initialData, onSubmit, submitLabel = 'Save T
                       step="any"
                       value={accountPL[acc.id] ?? ''}
                       onChange={e => setAccountPL(prev => ({ ...prev, [acc.id]: e.target.value }))}
-                      placeholder={computed ? String(Math.round(computed.dollarPL * (acc.copySize ?? 1) * 100) / 100) : ''}
+                      placeholder={computed ? String(Math.round(accountTradePL({ dollarPL: computed.dollarPL, ...charge }, acc) * 100) / 100) : ''}
                       className="w-24 px-2 py-1 bg-slate-800 border border-slate-600 rounded-lg text-xs font-mono text-slate-50 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
                   </label>
@@ -285,6 +311,17 @@ export default function TradeForm({ initialData, onSubmit, submitLabel = 'Save T
       {/* iFVG Size (Optional) */}
       <div className="grid grid-cols-4 gap-4">
         <Input label="iFVG Size (pts)" type="number" step="any" mono value={form.ifvgSize} onChange={e => update('ifvgSize', e.target.value === '' ? '' : Number(e.target.value))} placeholder="Size of the iFVG entered off" />
+        <Input
+          label="Commission ($)"
+          type="number"
+          step="any"
+          min={0}
+          mono
+          value={commissionText}
+          onChange={e => setCommissionText(e.target.value)}
+          placeholder={autoCharge.commission !== undefined ? `${autoCharge.commission.toFixed(2)} (auto)` : 'None'}
+          title="Total for this trade. Leave blank to use your rates from Settings."
+        />
       </div>
 
       {/* Excursion Tracking (Optional) */}
@@ -418,11 +455,25 @@ export default function TradeForm({ initialData, onSubmit, submitLabel = 'Save T
           </div>
           {settings.plDisplayMode === 'dollar' && (
             <div>
-              <span className="text-xs text-slate-500">Dollar P&L</span>
+              <span className="text-xs text-slate-500">{charge.commission ? 'Gross P&L' : 'Dollar P&L'}</span>
               <p className={`font-mono font-medium ${computed.dollarPL > 0 ? 'text-emerald-400' : computed.dollarPL < 0 ? 'text-rose-400' : 'text-slate-300'}`}>
                 {computed.dollarPL > 0 ? '+' : ''}${computed.dollarPL.toFixed(2)}
               </p>
             </div>
+          )}
+          {settings.plDisplayMode === 'dollar' && !!charge.commission && (
+            <>
+              <div>
+                <span className="text-xs text-slate-500">Commission</span>
+                <p className="font-mono font-medium text-slate-300">{formatCurrency(-charge.commission)}</p>
+              </div>
+              <div>
+                <span className="text-xs text-slate-500">Net P&L</span>
+                <p className={`font-mono font-medium ${net > 0 ? 'text-emerald-400' : net < 0 ? 'text-rose-400' : 'text-slate-300'}`}>
+                  {net > 0 ? '+' : ''}{formatCurrency(net)}
+                </p>
+              </div>
+            </>
           )}
           <div>
             <span className="text-xs text-slate-500">Risk:Reward</span>
