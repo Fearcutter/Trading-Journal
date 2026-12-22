@@ -1,4 +1,5 @@
 import type { Trade } from '../types/trade';
+import { netPL } from './pl-helpers';
 import type { DailyHabitCheckIn, TradingTendency } from '../types/habit';
 import { format, parseISO, startOfWeek } from 'date-fns';
 
@@ -39,7 +40,7 @@ export function correlateHabitsWithPL(
   for (const checkIn of checkIns) {
     const dayTrades = tradesByDate.get(checkIn.date);
     if (!dayTrades || dayTrades.length === 0) continue;
-    const dayPL = dayTrades.reduce((sum, t) => sum + t.dollarPL, 0);
+    const dayPL = dayTrades.reduce((sum, t) => sum + netPL(t), 0);
 
     for (const completion of checkIn.habitCompletions) {
       if (!habitMap.has(completion.habitId)) {
@@ -87,7 +88,7 @@ export function correlateTendenciesWithPL(
   for (const checkIn of checkIns) {
     const dayTrades = tradesByDate.get(checkIn.date);
     if (!dayTrades || dayTrades.length === 0) continue;
-    const dayPL = dayTrades.reduce((sum, t) => sum + t.dollarPL, 0);
+    const dayPL = dayTrades.reduce((sum, t) => sum + netPL(t), 0);
 
     for (const tendency of checkIn.tendencies) {
       if (!tendencyMap.has(tendency)) tendencyMap.set(tendency, { count: 0, totalPL: 0 });

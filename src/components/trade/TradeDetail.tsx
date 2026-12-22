@@ -5,7 +5,7 @@ import { potentialReasonLabel, type Trade } from '../../types/trade';
 import { useSettings } from '../../context/SettingsContext';
 import Badge from '../ui/Badge';
 import Card from '../ui/Card';
-import { formatDate, formatTime } from '../../utils/formatters';
+import { formatCurrency, formatDate, formatTime } from '../../utils/formatters';
 import { usePLFormatter, getTradeRMultiple } from '../../hooks/usePLFormatter';
 import { splitCustomFields } from '../../utils/custom-field-groups';
 import { tradeDurationMinutes, formatDuration } from '../../utils/trade-timing';
@@ -73,6 +73,13 @@ export default function TradeDetail({ trade }: TradeDetailProps) {
           <p className={`font-mono text-sm font-medium ${pl.getPL(trade) > 0 ? 'text-emerald-400' : pl.getPL(trade) < 0 ? 'text-rose-400' : 'text-slate-300'}`}>
             {pl.formatPLValue(pl.getPL(trade))}
           </p>
+          {!!trade.commission && (
+            <p className="text-xs text-slate-500 mt-1">
+              {pl.isPoints || pl.isR ? 'Before commission of ' : `${formatCurrency(trade.dollarPL)} gross − `}
+              <span className="font-mono">{formatCurrency(trade.commission)}</span>
+              {pl.isPoints || pl.isR ? '' : ' commission'}
+            </p>
+          )}
         </Card>
         <Card>
           <p className="text-xs text-slate-500 mb-1">Actual R</p>

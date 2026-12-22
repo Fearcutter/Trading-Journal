@@ -21,6 +21,8 @@ interface TradeContextValue {
   loading: boolean;
   addTrade: (data: TradeFormData) => Trade;
   updateTrade: (id: string, updates: Partial<Trade>) => void;
+  /** Many trades at once, saved together. */
+  updateTrades: (updates: ReadonlyMap<string, Partial<Trade>>) => void;
   deleteTrade: (id: string) => void;
   deleteTrades: (ids: string[]) => void;
   importTrades: (trades: Trade[]) => void;
@@ -80,6 +82,9 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       overlap: data.overlap,
       accountIds: data.accountIds?.length ? data.accountIds : undefined,
       accountPL: data.accountPL && Object.keys(data.accountPL).length ? data.accountPL : undefined,
+      commission: data.commission,
+      commissionManual: data.commissionManual || undefined,
+      accountCommission: data.accountCommission,
       sessionId: data.sessionId || undefined,
       potential: data.potential || undefined,
       potentialReason: data.potential ? data.potentialReason : undefined,
@@ -96,6 +101,14 @@ export function TradeProvider({ children }: { children: ReactNode }) {
         t.id === id ? { ...t, ...updates, updatedAt: new Date().toISOString() } : t
       )
     );
+  }, [setTrades]);
+
+  const updateTrades = useCallback((updates: ReadonlyMap<string, Partial<Trade>>) => {
+    const now = new Date().toISOString();
+    setTrades(prev => prev.map(t => {
+      const u = updates.get(t.id);
+      return u ? { ...t, ...u, updatedAt: now } : t;
+    }));
   }, [setTrades]);
 
   const deleteTrade = useCallback((id: string) => {
@@ -120,7 +133,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
   }, [setTrades]);
 
   return (
-    <TradeContext.Provider value={{ trades, allTrades, loading, addTrade, updateTrade, deleteTrade, deleteTrades, importTrades, clearAllTrades }}>
+    <TradeContext.Provider value={{ trades, allTrades, loading, addTrade, updateTrade, updateTrades, deleteTrade, deleteTrades, importTrades, clearAllTrades }}>
       {children}
     </TradeContext.Provider>
   );

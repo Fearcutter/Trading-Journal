@@ -48,6 +48,17 @@ export interface Settings {
   rorSetups?: SimSetup[];
   /** Risk of Ruin & EV Simulator: named, saved firm comparisons. */
   firmComparisons?: SavedFirmComparison[];
+  /** Commission rates new trades are charged. Unset = none entered. */
+  commissions?: CommissionSettings;
+}
+
+/** Round-trip commission and fees in $ per contract, by instrument symbol. */
+export interface CommissionSettings {
+  default: Record<string, number>;
+  /** A firm's own rates, by firm name. An instrument it leaves out uses the default. */
+  firms?: Record<string, Record<string, number>>;
+  /** Charge new backtest trades too. */
+  backtests?: boolean;
 }
 
 /** A firm comparison you saved: which plans, their versions, and your numbers for them. */

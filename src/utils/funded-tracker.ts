@@ -5,11 +5,12 @@ import { SimAccount } from './ror-sim/account';
 import { payoutGoal, targetBalance } from './ror-sim/engine';
 import type { SimSetup } from './ror-sim/types';
 
-/** A trade's $ result on one account: the exact amount typed for it, or the logged result × copy size. */
-export function accountTradePL(trade: Trade, account: Pick<ApexAccount, 'id' | 'copySize'>): number {
+/** A trade's $ result on one account: the exact amount typed for it, or the logged result less this account's commission, × copy size. */
+export function accountTradePL(trade: Pick<Trade, 'dollarPL' | 'accountPL' | 'commission' | 'accountCommission'>, account: Pick<ApexAccount, 'id' | 'copySize'>): number {
   const exact = trade.accountPL?.[account.id];
   if (exact !== undefined && Number.isFinite(exact)) return exact;
-  return (trade.dollarPL || 0) * (account.copySize ?? 1);
+  const commission = trade.accountCommission?.[account.id] ?? trade.commission ?? 0;
+  return ((trade.dollarPL || 0) - commission) * (account.copySize ?? 1);
 }
 
 /**

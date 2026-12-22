@@ -140,12 +140,16 @@ export default function TradeDetailPage() {
             customFields: trade.customFields,
             accountIds: trade.accountIds,
             accountPL: trade.accountPL,
+            commission: trade.commission,
+            commissionManual: trade.commissionManual,
+            accountCommission: trade.accountCommission,
             potential: trade.potential,
             potentialReason: trade.potentialReason && potentialReasonLabel(trade.potentialReason),
           }}
           onSubmit={handleUpdate}
           submitLabel="Update Trade"
           hideAccounts={isBacktestTrade}
+          backtest={isBacktestTrade}
           allowPotential={!isBacktestTrade}
         />
       ) : (
