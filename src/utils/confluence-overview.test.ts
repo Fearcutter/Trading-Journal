@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  byTypeCount, compareLabels, findStandouts, groupLiveFrom, guessType, matchCombo, recordText, sessionsNotInGroup,
+  backtestsNotInGroup, byTypeCount, compareLabels, findStandouts, groupLiveFrom, guessType, matchCombo, recordText,
   splitByCompany, splitTrades, statOf, tagTrades, typeCell, typeRules, verdictOf, type Tags,
 } from './confluence-overview';
 import { confluenceLists } from './confluence-insights';
@@ -124,8 +124,15 @@ describe('choosing trades', () => {
     expect([s.live.length, s.backtest.length]).toEqual([2, 1]);
   });
   it('offers recent sessions outside the group, not ones already in, dismissed or older', () => {
-    const sessions = [{ id: 'b1' }, { id: 'b2', folderId: 'folder' }, { id: 'b3' }, { id: 'b4' }];
-    expect(sessionsNotInGroup(group, sessions, trades, '2026-08-13').map(x => x.session.id)).toEqual(['b3']);
-    expect(sessionsNotInGroup({ ...group, notInGroup: ['b3'] }, sessions, trades, '2026-08-13')).toEqual([]);
+    const sessions = [{ id: 'b1', name: '1' }, { id: 'b2', name: '2', folderId: 'folder' }, { id: 'b3', name: '3' }, { id: 'b4', name: '4' }];
+    const folders = [{ id: 'folder', name: 'F' }];
+    expect(backtestsNotInGroup(group, sessions, folders, trades, '2026-08-13').map(x => x.id)).toEqual(['b3']);
+    expect(backtestsNotInGroup({ ...group, notInGroup: ['b3'] }, sessions, folders, trades, '2026-08-13')).toEqual([]);
+  });
+  it('offers a whole folder rather than its sessions', () => {
+    const sessions = [{ id: 'b3', name: 'Attempt 1', folderId: 'firm' }, { id: 'b5', name: 'Attempt 2', folderId: 'firm' }];
+    const more = [...trades, t(1, [], [], { sessionId: 'b5' }), t(1, [], [], { sessionId: 'b5' })];
+    expect(backtestsNotInGroup(group, sessions, [{ id: 'firm', name: 'MFFU' }], more, '2026-08-13'))
+      .toEqual([{ id: 'firm', name: 'MFFU', sessions: 2, trades: 3, isFolder: true }]);
   });
 });

@@ -242,13 +242,27 @@ export function splitTrades(trades: Trade[], liveIds: Set<string>, backtestIds: 
   };
 }
 
-/** Backtest sessions with trades logged since the group's live start that aren't in the group yet. */
-export function sessionsNotInGroup<S extends { id: string; folderId?: string }>(group: BacktestGroup, sessions: S[], trades: Trade[], liveFrom: string | undefined): { session: S; trades: number }[] {
+export interface Offer { id: string; name: string; sessions: number; trades: number; isFolder: boolean }
+
+/**
+ * Backtests with trades logged since the group's live start that aren't in the group yet. A session inside a
+ * folder is offered as the whole folder, so sessions added to that folder later count too.
+ */
+export function backtestsNotInGroup(
+  group: BacktestGroup, sessions: { id: string; name: string; folderId?: string }[], folders: { id: string; name: string }[], trades: Trade[], liveFrom: string | undefined,
+): Offer[] {
   if (!liveFrom) return [];
   const skip = new Set([...group.ids, ...(group.notInGroup ?? [])]);
   const recent = new Set(trades.filter(t => (t.createdAt ?? '').slice(0, 10) >= liveFrom).map(t => t.sessionId));
-  return sessions
-    .filter(s => !skip.has(s.id) && !(s.folderId && skip.has(s.folderId)) && recent.has(s.id))
-    .map(session => ({ session, trades: trades.filter(t => t.sessionId === session.id).length }))
-    .sort((a, b) => b.trades - a.trades);
+  const offers = new Map<string, Offer>();
+  for (const s of sessions) {
+    const folder = folders.find(f => f.id === s.folderId);
+    if (skip.has(s.id) || (folder && skip.has(folder.id)) || !recent.has(s.id)) continue;
+    const { id, name } = folder ?? s;
+    const offer = offers.get(id) ?? { id, name, sessions: 0, trades: 0, isFolder: !!folder };
+    offer.sessions++;
+    offer.trades += trades.filter(t => t.sessionId === s.id).length;
+    offers.set(id, offer);
+  }
+  return [...offers.values()].sort((a, b) => b.trades - a.trades);
 }

@@ -12,7 +12,7 @@ import ConfluencesTab from '../components/confluences/ConfluencesTab';
 import ConfluenceOverview from '../components/confluences/overview/ConfluenceOverview';
 import StrategyBar from '../components/confluences/overview/StrategyBar';
 import type { TradeScope } from '../utils/confluence-insights';
-import { groupLiveFrom, sessionsNotInGroup, splitTrades } from '../utils/confluence-overview';
+import { backtestsNotInGroup, groupLiveFrom, splitTrades } from '../utils/confluence-overview';
 import BacktestPicker from '../components/confluences/BacktestPicker';
 import { useBacktestPick } from '../components/confluences/useBacktestPick';
 
@@ -27,7 +27,7 @@ const NO_IDS: string[] = [];
 export default function ConfluencesPage() {
   const { trades, loading } = useTrades();
   const { sessions: liveSessions, loading: liveLoading } = useLiveSession();
-  const { sessions: backtestSessions, loading: backtestLoading } = useBacktest();
+  const { sessions: backtestSessions, folders, loading: backtestLoading } = useBacktest();
   const { backtestGroups, confluenceStrategy, settingsLoading } = useSettings();
   const [view, setView] = useState<'overview' | 'tables'>('overview');
   const [tradeScope, setTradeScope] = useState<TradeScope>('live');
@@ -52,7 +52,7 @@ export default function ConfluencesPage() {
     () => (tradeScope === 'live' ? live : tradeScope === 'backtest' ? backtest : [...live, ...backtest]),
     [tradeScope, live, backtest],
   );
-  const offered = useMemo(() => (group ? sessionsNotInGroup(group, backtestSessions, trades, liveFrom) : []), [group, backtestSessions, trades, liveFrom]);
+  const offered = useMemo(() => (group ? backtestsNotInGroup(group, backtestSessions, folders, trades, liveFrom) : []), [group, backtestSessions, folders, trades, liveFrom]);
 
   if (loading || liveLoading || backtestLoading || settingsLoading) return <p className="py-12 text-center text-sm text-slate-500">Loading…</p>;
 
