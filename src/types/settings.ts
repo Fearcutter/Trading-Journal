@@ -40,8 +40,12 @@ export interface Settings {
   practiceBank?: PracticeBankState;
   /** Reasons offered when logging a potential trade. Unset means the defaults. */
   potentialReasons?: string[];
-  /** Category Analytics: confluences left out of the analysis (data kept). */
+  /** Category Analytics: confluences not listed in the tables. They still count on the trades that have them. */
   hiddenConfluences?: string[];
+  /** Category Analytics: the backtest group whose trades it looks at, or 'all'. Unset = the first group with a live start. */
+  confluenceStrategy?: string;
+  /** Category Analytics: the type (Liquidity, FVG...) a confluence belongs to, where the user changed it. */
+  confluenceTypes?: Record<string, string>;
   /** Category Analytics: named, saved picks of backtest folders and sessions. */
   backtestGroups?: BacktestGroup[];
   /** Risk of Ruin & EV Simulator: saved firm setups. */
@@ -79,4 +83,8 @@ export interface BacktestGroup {
   name: string;
   /** Folder and session ids. A folder means every session in it. */
   ids: string[];
+  /** Live trades from this date on belong with the group. Unset = worked out from live sessions named after it. */
+  liveFrom?: string;
+  /** Backtest sessions the user said don't belong, so they stop being offered. */
+  notInGroup?: string[];
 }

@@ -21,7 +21,7 @@ type CategoryOption = {
   extractor: (t: Trade) => string[];
 };
 
-export default function ConfluencesTab({ trades }: { trades: Trade[] }) {
+export default function ConfluencesTab({ trades: allTrades }: { trades: Trade[] }) {
   const settings = useSettings();
   const { plField } = usePLFormatter();
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -31,22 +31,25 @@ export default function ConfluencesTab({ trades }: { trades: Trade[] }) {
     () => confluenceLists(settings.customCategories, settings.categorySectionOrder),
     [settings.customCategories, settings.categorySectionOrder]
   );
+  // Trades nobody tagged say nothing about confluences, so they're left out rather than counted as having none
+  const trades = useMemo(() => allTrades.filter(lists.isTagged), [allTrades, lists]);
   const hiddenList = settings.hiddenConfluences;
   const hidden = useMemo(() => new Set(hiddenList ?? []), [hiddenList]);
-  const forNames = useMemo(() => [...new Set(trades.flatMap(lists.forOf))].sort(), [trades, lists]);
-  const againstNames = useMemo(() => [...new Set(trades.flatMap(lists.againstOf))].sort(), [trades, lists]);
-  // Turned-off confluences are dropped from each trade, so every table treats them as untagged
-  const { forOf, againstOf } = useMemo(() => ({
-    forOf: (t: Trade) => lists.forOf(t).filter(n => !hidden.has(n)),
-    againstOf: (t: Trade) => lists.againstOf(t).filter(n => !hidden.has(n)),
-  }), [lists, hidden]);
-  const forEdge = useMemo(() => analyzeEdge(trades, forOf, plField), [trades, forOf, plField]);
-  const againstEdge = useMemo(() => analyzeEdge(trades, againstOf, plField), [trades, againstOf, plField]);
+  const { forOf, againstOf } = lists;
+  const forNames = useMemo(() => [...new Set(trades.flatMap(forOf))].sort(), [trades, forOf]);
+  const againstNames = useMemo(() => [...new Set(trades.flatMap(againstOf))].sort(), [trades, againstOf]);
+  // Turned-off confluences aren't listed by name, but they still count on the trades that have them
+  const shown = useMemo(() => ({
+    forOf: (t: Trade) => forOf(t).filter(n => !hidden.has(n)),
+    againstOf: (t: Trade) => againstOf(t).filter(n => !hidden.has(n)),
+  }), [forOf, againstOf, hidden]);
+  const forEdge = useMemo(() => analyzeEdge(trades, shown.forOf, plField), [trades, shown, plField]);
+  const againstEdge = useMemo(() => analyzeEdge(trades, shown.againstOf, plField), [trades, shown, plField]);
   const forCount = useMemo(() => analyzeForCount(trades, forOf, plField), [trades, forOf, plField]);
   const netScore = useMemo(() => analyzeNetScore(trades, forOf, againstOf, plField), [trades, forOf, againstOf, plField]);
   const againstCost = useMemo(() => analyzeAgainstCost(trades, againstOf, plField), [trades, againstOf, plField]);
-  const combos3 = useMemo(() => analyzeCombos(trades, forOf, plField, 3), [trades, forOf, plField]);
-  const combos2 = useMemo(() => analyzeCombos(trades, forOf, plField, 2).filter(c => c.count < 3), [trades, forOf, plField]);
+  const combos3 = useMemo(() => analyzeCombos(trades, shown.forOf, plField, 3), [trades, shown, plField]);
+  const combos2 = useMemo(() => analyzeCombos(trades, shown.forOf, plField, 2).filter(c => c.count < 3), [trades, shown, plField]);
 
   const categoryOptions: CategoryOption[] = useMemo(() => {
     const builtIn: CategoryOption[] = [
@@ -65,16 +68,16 @@ export default function ConfluencesTab({ trades }: { trades: Trade[] }) {
   const active = selectedCategory ? categoryOptions.find(c => c.id === selectedCategory) : null;
 
   const categoryStats = useMemo(
-    () => active ? analyzeCategoryField(trades, plField, active.extractor) : [],
-    [trades, plField, active]
+    () => active ? analyzeCategoryField(allTrades, plField, active.extractor) : [],
+    [allTrades, plField, active]
   );
 
   const categoryCombos = useMemo(
-    () => active?.isMulti ? analyzeCategoryCombinations(trades, plField, active.extractor) : [],
-    [trades, plField, active]
+    () => active?.isMulti ? analyzeCategoryCombinations(allTrades, plField, active.extractor) : [],
+    [allTrades, plField, active]
   );
 
-  if (trades.length === 0) {
+  if (allTrades.length === 0) {
     return (
       <EmptyState
         icon={<Layers size={48} />}
@@ -86,6 +89,11 @@ export default function ConfluencesTab({ trades }: { trades: Trade[] }) {
 
   return (
     <div className="space-y-6">
+      {trades.length < allTrades.length && (
+        <p className="text-sm text-slate-400">
+          {allTrades.length - trades.length} of {allTrades.length} trades have no confluences logged, so the confluence tables leave them out.
+        </p>
+      )}
       <ConfluencePicker
         forNames={forNames}
         againstNames={againstNames}
@@ -95,7 +103,7 @@ export default function ConfluencesTab({ trades }: { trades: Trade[] }) {
       <EdgeTable
         data={forEdge}
         title="Confluences (FOR): do they give me an edge?"
-        subtitle="Trades with each confluence vs trades without it. Edge = R per trade with it minus without it."
+        subtitle="Trades with each confluence vs trades without it. Edge = R per trade with it minus without it. A win here is any trade that made points, whatever its label says."
       />
       {againstEdge.length > 0 && (
         <EdgeTable
@@ -140,7 +148,7 @@ export default function ConfluencesTab({ trades }: { trades: Trade[] }) {
           )}
         </>
       )}
-      <IFVGStopMethodSection trades={trades} />
+      <IFVGStopMethodSection trades={allTrades} />
     </div>
   );
 }

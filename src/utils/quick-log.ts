@@ -1,7 +1,7 @@
 import type { PreEntryPicks, QuickLog } from '../types/quick-log';
 import type { Settings } from '../types/settings';
 import type { Trade, TradeFormData } from '../types/trade';
-import { splitCustomFields } from './custom-field-groups';
+import { isNoneOption, splitCustomFields } from './custom-field-groups';
 import { unixToTimezone } from './timezone';
 
 export const MAIN_SECTION = 'confluences';
@@ -19,8 +19,6 @@ export interface QuickLogSection {
 
 /** Picks per section. Missing = not answered yet; empty = "None". */
 export type QuickLogPicks = Record<string, string[] | undefined>;
-
-const isNoneOption = (o: string) => /^(nothing|none)$/i.test(o.trim());
 
 export function quickLogSections(s: Pick<Settings, 'confluences' | 'hiddenConfluences' | 'customCategories' | 'categorySectionOrder'>): QuickLogSection[] {
   const hidden = new Set(s.hiddenConfluences ?? []);

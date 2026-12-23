@@ -58,7 +58,7 @@ export default function ConfluencePicker({ forNames, againstNames, hidden, onCha
       {open && (
         <>
           <p className="text-xs text-slate-500">
-            Click to turn one off or on. Turned-off confluences are left out of every table below, as if you hadn't tagged them; the data stays on your trades. Remembered for next time.
+            Click to turn one off or on. Turned-off confluences aren't listed below, but they still count on the trades that have them. Remembered for next time.
           </p>
           {group('For', forNames)}
           {group('Against', againstNames)}

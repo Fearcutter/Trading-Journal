@@ -1,5 +1,8 @@
 import type { CustomCategory } from '../types/settings';
 
+/** A field's own "nothing there" option: an answer, but not a confluence. */
+export const isNoneOption = (o: string) => /^(nothing|none)$/i.test(o.trim());
+
 /** Which confluence list a custom field joins on the trade page, or null for Custom Fields. */
 export function confluenceGroupOf(cat: CustomCategory): 'for' | 'against' | null {
   if (cat.confluenceGroup !== undefined) return cat.confluenceGroup;

@@ -42,13 +42,16 @@ const navItems = [
   { to: '/settings', icon: Settings, label: 'Settings' },
 ];
 
-export default function Sidebar() {
+/** Always there on wide screens; on phones it slides in over the page while `open`. */
+export default function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { signOut, user } = useAuth();
   const view = useView();
   const visibleItems = navItems.filter(item => canViewPath(item.to, view.mode, view.sharedSections));
 
   return (
-    <aside className="w-56 bg-slate-800 border-r border-slate-700 flex flex-col h-screen sticky top-0">
+    <>
+    {open && <div onClick={onClose} className="fixed inset-0 bg-black/60 z-30 md:hidden" aria-hidden />}
+    <aside className={`w-56 bg-slate-800 border-r border-slate-700 flex-col h-screen top-0 max-md:fixed max-md:left-0 max-md:h-dvh max-md:overflow-y-auto max-md:z-40 md:sticky md:flex ${open ? 'flex' : 'hidden'}`}>
       <div className="h-14 flex items-center px-4 border-b border-slate-700">
         <h1 className="text-lg font-bold text-slate-50 tracking-tight">Trading Journal</h1>
       </div>
@@ -58,6 +61,7 @@ export default function Sidebar() {
             key={to}
             to={to}
             end={to === '/'}
+            onClick={onClose}
             className={({ isActive }) =>
               `flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                 isActive
@@ -91,5 +95,6 @@ export default function Sidebar() {
         </button>
       </div>
     </aside>
+    </>
   );
 }

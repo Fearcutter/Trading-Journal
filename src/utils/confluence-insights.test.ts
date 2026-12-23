@@ -51,6 +51,14 @@ describe('confluenceLists', () => {
     expect(forOf(trade)).toEqual(['Sweep', 'TDI: Cross']);
     expect(againstOf(trade)).toEqual(['News: CPI']);
   });
+  it('treats NOTHING as an answer, not a confluence', () => {
+    const { forOf, isTagged } = confluenceLists(cats, []);
+    const nothing = t({ customFields: { tdi: ['NOTHING'] } });
+    expect(forOf(nothing)).toEqual([]);
+    expect(isTagged(nothing)).toBe(true);
+    expect(isTagged(t({ customFields: { tdi: [], sess: ['NY'] } }))).toBe(false);
+    expect(isTagged(t({ confluencesAgainst: ['x'] }))).toBe(true);
+  });
 });
 
 describe('analyzeEdge', () => {
@@ -76,6 +84,13 @@ describe('analyzeEdge', () => {
   it('sorts by most used', () => {
     const trades = [loss({ confluences: ['A'] }), loss({ confluences: ['B'] }), loss({ confluences: ['B'] })];
     expect(analyzeEdge(trades, x => x.confluences, 'dollarPL').map(r => r.name)).toEqual(['B', 'A']);
+  });
+});
+
+describe('confluence win rate', () => {
+  it('goes by points, not the label', () => {
+    const trades = [t({ result: 'breakeven', pointsPL: 5, confluences: ['A'] }), t({ result: 'breakeven', pointsPL: -10, confluences: ['A'] })];
+    expect(analyzeEdge(trades, x => x.confluences, 'dollarPL')[0].with.winRate).toBe(50);
   });
 });
 

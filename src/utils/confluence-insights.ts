@@ -2,7 +2,7 @@ import type { Trade } from '../types/trade';
 import type { CustomCategory } from '../types/settings';
 import type { PLField } from './pl-helpers';
 import { getTradeValue } from './pl-helpers';
-import { splitCustomFields } from './custom-field-groups';
+import { isNoneOption, splitCustomFields } from './custom-field-groups';
 
 /** Fewer trades than this (on either side of a comparison) is a small sample. */
 export const MIN_SAMPLE = 10;
@@ -26,10 +26,13 @@ export interface Summary {
   totalPL: number;
 }
 
-export function summarize(trades: Trade[], plField: PLField): Summary {
+/** Finished with positive points. The Win/Loss/Breakeven label can disagree with the result, so confluence stats don't use it. */
+export const madePoints = (t: Trade) => t.pointsPL > 0;
+
+export function summarize(trades: Trade[], plField: PLField, isWin = (t: Trade) => t.result === 'win'): Summary {
   let wins = 0, rSum = 0, rTrades = 0, totalPL = 0;
   for (const t of trades) {
-    if (t.result === 'win') wins++;
+    if (isWin(t)) wins++;
     totalPL += getTradeValue(t, plField);
     const r = tradeR(t);
     if (r !== null) { rSum += r; rTrades++; }
@@ -43,14 +46,20 @@ export function summarize(trades: Trade[], plField: PLField): Summary {
   };
 }
 
-/** FOR / AGAINST lists per trade, including custom fields set to count as confluences ("TDI: Cross"). */
+/**
+ * FOR / AGAINST lists per trade, including custom fields set to count as confluences ("TDI: Cross").
+ * A field's "NOTHING" option isn't a confluence, but it does mean the trade was tagged.
+ */
 export function confluenceLists(categories: CustomCategory[] | undefined, sectionOrder: string[] | undefined) {
   const groups = splitCustomFields(categories, sectionOrder);
   const fieldLabels = (t: Trade, cats: CustomCategory[]) =>
-    cats.flatMap(cat => (t.customFields?.[cat.id] ?? []).map(v => `${cat.name}: ${v}`));
+    cats.flatMap(cat => (t.customFields?.[cat.id] ?? []).filter(v => !isNoneOption(v)).map(v => `${cat.name}: ${v}`));
   return {
     forOf: (t: Trade) => [...(t.confluences ?? []), ...fieldLabels(t, groups.for)],
     againstOf: (t: Trade) => [...(t.confluencesAgainst ?? []), ...fieldLabels(t, groups.against)],
+    /** False when nobody ever filled in this trade's confluences, which is not the same as having none. */
+    isTagged: (t: Trade) => !!t.preEntry || !!t.confluences?.length || !!t.confluencesAgainst?.length
+      || [...groups.for, ...groups.against].some(cat => !!t.customFields?.[cat.id]?.length),
   };
 }
 
@@ -70,8 +79,8 @@ export function analyzeEdge(trades: Trade[], labelsOf: LabelsOf, plField: PLFiel
     .map(name => {
       const withIt = trades.filter(t => labelsOf(t).includes(name));
       const withoutIt = trades.filter(t => !labelsOf(t).includes(name));
-      const w = summarize(withIt, plField);
-      const wo = summarize(withoutIt, plField);
+      const w = summarize(withIt, plField, madePoints);
+      const wo = summarize(withoutIt, plField, madePoints);
       return {
         name,
         with: w,
@@ -86,7 +95,7 @@ export function analyzeEdge(trades: Trade[], labelsOf: LabelsOf, plField: PLFiel
 export interface BucketRow { label: string; stats: Summary }
 
 function bucketBy(trades: Trade[], labels: string[], bucketOf: (t: Trade) => string, plField: PLField): BucketRow[] {
-  return labels.map(label => ({ label, stats: summarize(trades.filter(t => bucketOf(t) === label), plField) }));
+  return labels.map(label => ({ label, stats: summarize(trades.filter(t => bucketOf(t) === label), plField, madePoints) }));
 }
 
 /** Results by number of FOR confluences: 0, 1, 2, 3, 4+. */
@@ -108,12 +117,12 @@ export function analyzeNetScore(trades: Trade[], forOf: LabelsOf, againstOf: Lab
 /** Trades by number of AGAINST confluences present, and the R cost of taking trades with any. */
 export function analyzeAgainstCost(trades: Trade[], againstOf: LabelsOf, plField: PLField) {
   const count = (t: Trade) => againstOf(t).length;
-  const none = summarize(trades.filter(t => count(t) === 0), plField);
-  const anyAgainst = summarize(trades.filter(t => count(t) > 0), plField);
+  const none = summarize(trades.filter(t => count(t) === 0), plField, madePoints);
+  const anyAgainst = summarize(trades.filter(t => count(t) > 0), plField, madePoints);
   return {
     none,
-    one: summarize(trades.filter(t => count(t) === 1), plField),
-    twoPlus: summarize(trades.filter(t => count(t) >= 2), plField),
+    one: summarize(trades.filter(t => count(t) === 1), plField, madePoints),
+    twoPlus: summarize(trades.filter(t => count(t) >= 2), plField, madePoints),
     anyAgainst,
     costR: none.rPerTrade !== null && anyAgainst.rPerTrade !== null ? anyAgainst.rPerTrade - none.rPerTrade : null,
     sufficient: none.trades >= MIN_SAMPLE && anyAgainst.trades >= MIN_SAMPLE,
@@ -122,7 +131,7 @@ export function analyzeAgainstCost(trades: Trade[], againstOf: LabelsOf, plField
 
 export interface ComboRow { combo: string[]; count: number; winRate: number; avgPL: number; rPerTrade: number | null }
 
-/** Pairs of FOR confluences seen at least minCount times, best win rate first. */
+/** Pairs of FOR confluences seen at least minCount times, most trades first, so a lucky few don't top the list. */
 export function analyzeCombos(trades: Trade[], forOf: LabelsOf, plField: PLField, minCount = 3): ComboRow[] {
   const map = new Map<string, Trade[]>();
   for (const t of trades) {
@@ -138,10 +147,10 @@ export function analyzeCombos(trades: Trade[], forOf: LabelsOf, plField: PLField
   return [...map.entries()]
     .filter(([, ts]) => ts.length >= minCount)
     .map(([key, ts]) => {
-      const s = summarize(ts, plField);
+      const s = summarize(ts, plField, madePoints);
       return { combo: key.split('|||'), count: s.trades, winRate: s.winRate, avgPL: s.totalPL / s.trades, rPerTrade: s.rPerTrade };
     })
-    .sort((a, b) => b.winRate - a.winRate);
+    .sort((a, b) => b.count - a.count || (b.rPerTrade ?? 0) - (a.rPerTrade ?? 0));
 }
 
 /** Live = no session or a live session (same as the Dashboard). Backtest = a current backtest session. */
