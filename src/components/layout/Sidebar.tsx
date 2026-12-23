@@ -17,6 +17,7 @@ import {
   Dices,
   Sigma,
   Briefcase,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useView } from '../../context/ViewContext';
@@ -24,6 +25,7 @@ import { canViewPath } from '../../constants/coachSections';
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
+  { to: '/quick', icon: Zap, label: 'Quick Log' },
   { to: '/live-trading', icon: TrendingUp, label: 'Live Trading' },
   { to: '/backtesting', icon: FlaskConical, label: 'Backtesting' },
   { to: '/journal', icon: FileText, label: 'Journal' },

@@ -8,6 +8,8 @@ import { DEFAULT_SETUP_TYPES } from '../constants/setupTypes';
 import { DEFAULT_GRADES } from '../constants/grades';
 
 interface SettingsContextValue extends Settings {
+  /** Still showing the built-in defaults, not the user's own lists. */
+  settingsLoading: boolean;
   addConfluence: (name: string) => void;
   removeConfluence: (name: string) => void;
   reorderConfluences: (confluences: string[]) => void;
@@ -122,7 +124,7 @@ function migrateSettings(settings: Settings): Settings {
 }
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
-  const [rawSettings, setSettings] = useSupabaseSingleton<Settings>(DEFAULT_SETTINGS);
+  const [rawSettings, setSettings, settingsLoading] = useSupabaseSingleton<Settings>(DEFAULT_SETTINGS);
   const settings = migrateSettings(rawSettings);
 
   const addConfluence = useCallback((name: string) => {
@@ -282,6 +284,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   return (
     <SettingsContext.Provider value={{
       ...settings,
+      settingsLoading,
       // Mirrored: everything that reads or edits the AGAINST list uses the FOR list instead
       ...(settings.mirrorConfluences ? { confluencesAgainst: settings.confluences } : {}),
       addConfluence,

@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { DEFAULT_POTENTIAL_REASONS, type TradeFormData, type TradeDirection, type TradeResult, type EmotionBefore, type EmotionAfter } from '../../types/trade';
+import { DEFAULT_POTENTIAL_REASONS, REACHED_R_OPTIONS, type TradeFormData, type TradeDirection, type TradeResult, type EmotionBefore, type EmotionAfter } from '../../types/trade';
 import { useSettings } from '../../context/SettingsContext';
 import { useApexAccounts } from '../../context/ApexAccountContext';
 import { calculatePointsPL, calculateDollarPL, calculateRiskReward, computeResult } from '../../utils/pnl-calculator';
@@ -328,6 +328,27 @@ export default function TradeForm({ initialData, onSubmit, submitLabel = 'Save T
       <div className="grid grid-cols-2 gap-4">
         <Input label="MAE (points)" type="number" step="any" mono value={form.mae} onChange={e => update('mae', e.target.value === '' ? '' : Number(e.target.value))} placeholder="Max Adverse Excursion" />
         <Input label="MFE (points)" type="number" step="any" mono value={form.mfe} onChange={e => update('mfe', e.target.value === '' ? '' : Number(e.target.value))} placeholder="Max Favorable Excursion" />
+      </div>
+
+      {/* Furthest target reached (Optional) */}
+      <div className="space-y-1">
+        <label className="block text-sm font-medium text-slate-300">Furthest price got before your original stop</label>
+        <div className="inline-flex rounded-lg border border-slate-600 overflow-hidden">
+          {REACHED_R_OPTIONS.map(o => (
+            <button
+              key={o.value}
+              type="button"
+              aria-pressed={form.reachedR === o.value}
+              onClick={() => update('reachedR', form.reachedR === o.value ? undefined : o.value)}
+              className={`px-3 py-2 text-sm font-medium transition-colors ${
+                form.reachedR === o.value ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-slate-500">Even if you were already out of the trade. Leave blank if you didn't check.</p>
       </div>
 
       {/* Runner Drawback Tracking (Optional) */}

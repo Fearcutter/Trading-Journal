@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { potentialReasonLabel, type Trade } from '../../types/trade';
+import { potentialReasonLabel, REACHED_R_OPTIONS, type Trade } from '../../types/trade';
 import { useSettings } from '../../context/SettingsContext';
 import Badge from '../ui/Badge';
 import Card from '../ui/Card';
 import { formatCurrency, formatDate, formatTime } from '../../utils/formatters';
 import { usePLFormatter, getTradeRMultiple } from '../../hooks/usePLFormatter';
 import { splitCustomFields } from '../../utils/custom-field-groups';
+import { changesSinceLock } from '../../utils/quick-log';
+import { unixToTimezone } from '../../utils/timezone';
 import { tradeDurationMinutes, formatDuration } from '../../utils/trade-timing';
 
 interface TradeDetailProps {
@@ -26,6 +28,8 @@ export default function TradeDetail({ trade }: TradeDetailProps) {
     (trade.customFields?.[cat.id] ?? []).map(v => ({ key: `${cat.id}:${v}`, label: `${cat.name}: ${v}` })));
   const forTags = [...trade.confluences.map(c => ({ key: c, label: c })), ...fieldTags(customGroups.for)];
   const againstTags = [...(trade.confluencesAgainst ?? []).map(c => ({ key: c, label: c })), ...fieldTags(customGroups.against)];
+  const sinceLock = changesSinceLock(trade);
+  const lockedAt = trade.preEntry && unixToTimezone(new Date(trade.preEntry.at).getTime() / 1000, settings.tradingTimezone);
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -160,6 +164,12 @@ export default function TradeDetail({ trade }: TradeDetailProps) {
               <p className="text-sm font-medium text-slate-200">{trade.grade}</p>
             </div>
           )}
+          {trade.reachedR !== undefined && (
+            <div className="mt-2">
+              <p className="text-xs text-slate-500">Furthest before original stop</p>
+              <p className="font-mono text-sm text-slate-200">{REACHED_R_OPTIONS.find(o => o.value === trade.reachedR)?.label}</p>
+            </div>
+          )}
           {trade.ifvgSize != null && (
             <div className="mt-2">
               <p className="text-xs text-slate-500">iFVG Size</p>
@@ -174,7 +184,10 @@ export default function TradeDetail({ trade }: TradeDetailProps) {
               <p className="text-xs text-slate-500 mb-1">FOR</p>
               <div className="flex flex-wrap gap-1.5">
                 {forTags.map(t => (
-                  <span key={t.key} className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-900/40 text-emerald-300 border border-emerald-700/50">{t.label}</span>
+                  <span key={t.key} className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-900/40 text-emerald-300 border border-emerald-700/50">
+                    {t.label}
+                    {sinceLock.added.has(t.key) && <span className="ml-1.5 text-amber-300">added later</span>}
+                  </span>
                 ))}
               </div>
             </div>
@@ -191,6 +204,12 @@ export default function TradeDetail({ trade }: TradeDetailProps) {
           )}
           {forTags.length === 0 && againstTags.length === 0 && (
             <p className="text-sm text-slate-500">None selected</p>
+          )}
+          {lockedAt && (
+            <p className="text-xs text-slate-500 mt-3">
+              Locked in Quick Log {formatDate(lockedAt.date)} {formatTime(lockedAt.time)}
+              {sinceLock.removed.length > 0 && <> · Removed since: {sinceLock.removed.join(', ')}</>}
+            </p>
           )}
         </Card>
       </div>

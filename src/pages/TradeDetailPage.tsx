@@ -136,6 +136,7 @@ export default function TradeDetailPage() {
             drawback2R: trade.drawback2R ?? '',
             returnedToBE: trade.returnedToBE,
             overlap: trade.overlap,
+            reachedR: trade.reachedR,
             sessionId: trade.sessionId,
             customFields: trade.customFields,
             accountIds: trade.accountIds,

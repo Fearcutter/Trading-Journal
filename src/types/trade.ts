@@ -1,7 +1,18 @@
+import type { PreEntryPicks } from './quick-log';
+
 export type TradeDirection = 'long' | 'short';
 export type TradeResult = 'win' | 'loss' | 'breakeven';
 export type EmotionBefore = 'Calm/Focused' | 'Anxious' | 'Overconfident' | 'Revenge Trading' | 'FOMO' | 'Bored' | 'Frustrated';
 export type EmotionAfter = 'Satisfied' | 'Regretful' | 'Relieved' | 'Frustrated' | 'Neutral';
+
+/** Furthest target price reached before the original stop. 0 = didn't reach 1R. */
+export type ReachedR = 0 | 1 | 1.5 | 2;
+export const REACHED_R_OPTIONS: { value: ReachedR; label: string }[] = [
+  { value: 0, label: 'Under 1R' },
+  { value: 1, label: '1R' },
+  { value: 1.5, label: '1.5R' },
+  { value: 2, label: '2R+' },
+];
 
 /** Starting reasons for a potential trade; the user edits the list in Settings. */
 export const DEFAULT_POTENTIAL_REASONS = ['Not at the screen', 'Chose to pass'];
@@ -60,6 +71,9 @@ export interface Trade {
   /** A trade the user would have taken but didn't (not traded on any account). Kept out of real stats. */
   potential?: boolean;
   potentialReason?: string;
+  reachedR?: ReachedR;
+  /** Confluences locked in Quick Log before the result was known. */
+  preEntry?: PreEntryPicks;
   createdAt: string; // ISO datetime
   updatedAt: string; // ISO datetime
 }
@@ -109,4 +123,6 @@ export interface TradeFormData {
   sessionId?: string;
   potential?: boolean;
   potentialReason?: string;
+  reachedR?: ReachedR;
+  preEntry?: PreEntryPicks;
 }

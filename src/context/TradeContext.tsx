@@ -88,6 +88,8 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       sessionId: data.sessionId || undefined,
       potential: data.potential || undefined,
       potentialReason: data.potential ? data.potentialReason : undefined,
+      reachedR: data.reachedR,
+      preEntry: data.preEntry,
       createdAt: now,
       updatedAt: now,
     };

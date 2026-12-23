@@ -14,6 +14,7 @@ import { useAdvancedStats } from '../hooks/useAdvancedStats';
 import { useFilteredTrades, defaultFilters } from '../hooks/useFilteredTrades';
 import type { TradeFilters } from '../hooks/useFilteredTrades';
 import FilterBar from '../components/filters/FilterBar';
+import QuickLogRow from '../components/trade/QuickLogRow';
 import TradeForm from '../components/trade/TradeForm';
 import TradeRow from '../components/trade/TradeRow';
 import TimingSection from '../components/analytics/TimingSection';
@@ -26,6 +27,8 @@ import EmptyState from '../components/ui/EmptyState';
 import type { Trade, TradeFormData } from '../types/trade';
 import { formatPercent } from '../utils/formatters';
 import { usePLFormatter } from '../hooks/usePLFormatter';
+import { useQuickLogs } from '../hooks/useQuickLogs';
+import { quickLogToForm } from '../utils/quick-log';
 import { useTradingPlanMode } from '../hooks/useTradingPlanMode';
 import { useTradingPlanStats, type TradingPlanComparison } from '../hooks/useTradingPlanStats';
 import TradingPlanToggle from '../components/trading-plan/TradingPlanToggle';
@@ -161,7 +164,7 @@ export default function LiveTradingSessionPage() {
     setEditingName(false);
   };
 
-  const handleTradeSubmit = (data: TradeFormData) => {
+  const handleTradeSubmit = (data: TradeFormData): Trade => {
     const trade = addTrade({ ...data, sessionId: sessionId! });
     toast.success(data.potential ? 'Potential trade saved' : 'Trade saved to session!');
 
@@ -179,6 +182,7 @@ export default function LiveTradingSessionPage() {
         }
       }
     }
+    return trade;
   };
 
   return (
@@ -391,7 +395,7 @@ function StatMini({ label, value, color }: { label: string; value: string; color
 function TradeLogTab({ sessionTrades, sessionId, onTradeSubmit, skippedTradeIds }: {
   sessionTrades: ReturnType<typeof useTrades>['trades'];
   sessionId: string;
-  onTradeSubmit: (data: TradeFormData) => void;
+  onTradeSubmit: (data: TradeFormData) => Trade;
   skippedTradeIds?: Set<string>;
 }) {
   const { readOnly } = useView();
@@ -422,6 +426,12 @@ function TradeLogTab({ sessionTrades, sessionId, onTradeSubmit, skippedTradeIds 
   const [showColumnMenu, setShowColumnMenu] = useState(false);
   const { deleteTrades } = useTrades();
   const settings = useSettings();
+
+  // ?finish=<id> opens the form filled in from that quick log
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { open: quickLogs, close: closeQuickLog } = useQuickLogs();
+  const finishing = quickLogs.find(l => l.id === searchParams.get('finish'));
+  const setFinishing = (id: string | null) => setSearchParams(id ? { tab: 'tradelog', finish: id } : { tab: 'tradelog' }, { replace: true });
 
   const [kind, setKind] = useState<'all' | 'taken' | 'potential'>(() => {
     try { const s = sessionStorage.getItem(storageKey); return s ? JSON.parse(s).kind ?? 'all' : 'all'; } catch { return 'all'; }
@@ -511,6 +521,38 @@ function TradeLogTab({ sessionTrades, sessionId, onTradeSubmit, skippedTradeIds 
           <Download size={14} /> Export CSV
         </Button>
       </div>
+
+      {!readOnly && !finishing && quickLogs.length > 0 && (
+        <div className="bg-slate-800 border border-slate-700 rounded-xl divide-y divide-slate-700">
+          <h3 className="px-4 py-3 text-sm font-medium text-slate-300">Quick logs to finish</h3>
+          {quickLogs.map(log => (
+            <QuickLogRow key={log.id} log={log}>
+              <Button variant="secondary" size="sm" onClick={() => setFinishing(log.id)}>Finish</Button>
+            </QuickLogRow>
+          ))}
+        </div>
+      )}
+
+      {finishing && !settings.settingsLoading && (
+        <div className="bg-slate-800 border border-slate-700 rounded-xl p-4 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-medium text-slate-300">Finish quick log</h3>
+            <Button variant="ghost" size="sm" onClick={() => setFinishing(null)}>Cancel</Button>
+          </div>
+          <TradeForm
+            key={finishing.id}
+            initialData={quickLogToForm(finishing, settings.tradingTimezone)}
+            sessionId={sessionId}
+            allowPotential
+            onSubmit={data => {
+              const trade = onTradeSubmit(data);
+              void closeQuickLog(finishing, { tradeId: trade.id });
+              setFinishing(null);
+            }}
+            submitLabel="Save Trade"
+          />
+        </div>
+      )}
 
       {showAddForm && (
         <div className="bg-slate-800 border border-slate-700 rounded-xl p-4">

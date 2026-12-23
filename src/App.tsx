@@ -34,6 +34,7 @@ import HabitsPage from './pages/HabitsPage';
 import ApexAccountsPage from './pages/ApexAccountsPage';
 import BusinessPage from './pages/BusinessPage';
 import PropFirmEVPage from './pages/PropFirmEVPage';
+import QuickLogPage from './pages/QuickLogPage';
 import RiskOfRuinPage from './pages/RiskOfRuinPage';
 
 /** Local-data migration only ever runs for the owner's own journal. */
@@ -86,6 +87,8 @@ function AuthGate() {
               }}
             />
             <Routes>
+              {/* Full screen, without the sidebar, so it fits a phone */}
+              <Route path="/quick" element={<QuickLogPage />} />
               <Route element={<AppLayout />}>
                 <Route path="/" element={<DashboardPage />} />
                 <Route path="/live-trading" element={<LiveTradingPage />} />
