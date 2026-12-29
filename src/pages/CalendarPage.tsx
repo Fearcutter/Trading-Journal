@@ -3,7 +3,7 @@ import { useView } from '../context/ViewContext';
 import { format, addMonths, subMonths, startOfMonth, endOfMonth } from 'date-fns';
 import { useTrades } from '../context/TradeContext';
 import { useHabits } from '../context/HabitContext';
-import { useLiveSession } from '../context/LiveSessionContext';
+import { useSessionYears } from '../hooks/useSessionYears';
 import OverlapScopeToggle, { type OverlapScope } from '../components/filters/OverlapScopeToggle';
 import MultiSelect from '../components/ui/MultiSelect';
 import { usePLFormatter } from '../hooks/usePLFormatter';
@@ -29,7 +29,7 @@ function loadSessionFilter(): string[] {
 export default function CalendarPage() {
   const { trades: allTrades } = useTrades();
   const { readOnly } = useView();
-  const { sessions: liveSessions } = useLiveSession();
+  const { sorted: liveSessions, labelOf } = useSessionYears();
   const { checkIns: habitCheckIns } = useHabits();
   const pl = usePLFormatter();
   // Sessions picked in the filter; none picked = all live sessions. Ids of deleted sessions are ignored.
@@ -107,7 +107,7 @@ export default function CalendarPage() {
           <MultiSelect
             value={selectedSessionIds}
             onChange={setPickedSessionIds}
-            options={liveSessions.map(s => ({ value: s.id, label: s.name }))}
+            options={liveSessions.map(s => ({ value: s.id, label: labelOf(s) }))}
             placeholder="All sessions"
           />
         )}

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTrades } from '../../context/TradeContext';
-import { useLiveSession } from '../../context/LiveSessionContext';
+import { useSessionYears } from '../../hooks/useSessionYears';
 import { useBacktest } from '../../context/BacktestContext';
 import { tradesToDays } from '../../utils/prop-ev';
 import { getRealizedR } from '../../utils/r-multiple';
@@ -30,7 +30,7 @@ function loadInputs(): PropEvInputs {
  */
 export function usePropEvInputs() {
   const { trades } = useTrades();
-  const { sessions: liveSessions } = useLiveSession();
+  const { sorted: liveSessions, labelOf } = useSessionYears();
   const { sessions: btSessions, folders } = useBacktest();
   const [inputs, setInputsState] = useState<PropEvInputs>(loadInputs);
 
@@ -45,12 +45,12 @@ export function usePropEvInputs() {
   const hasStandalone = trades.some(t => !t.sessionId);
   const options = useMemo(() => [
     ...(hasStandalone ? [{ value: STANDALONE, label: 'Live trades not in a session', sublabel: 'Live' }] : []),
-    ...liveSessions.map(s => ({ value: s.id, label: s.name, sublabel: 'Live' })),
+    ...liveSessions.map(s => ({ value: s.id, label: labelOf(s), sublabel: 'Live' })),
     ...btSessions.map(s => {
       const folder = s.folderId ? folders.find(f => f.id === s.folderId) : undefined;
       return { value: s.id, label: s.name, sublabel: folder ? `Backtest · ${folder.name}` : 'Backtest' };
     }),
-  ], [hasStandalone, liveSessions, btSessions, folders]);
+  ], [hasStandalone, liveSessions, labelOf, btSessions, folders]);
 
   // Default: every live session (and live trades outside sessions). Deleted sessions drop out.
   const validIds = new Set(options.map(o => o.value));

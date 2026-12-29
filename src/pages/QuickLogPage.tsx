@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { Check } from 'lucide-react';
 import { useView } from '../context/ViewContext';
 import { useSettings } from '../context/SettingsContext';
-import { useLiveSession } from '../context/LiveSessionContext';
+import { useSessionYears } from '../hooks/useSessionYears';
 import { useQuickLogs } from '../hooks/useQuickLogs';
 import QuickLogRow from '../components/trade/QuickLogRow';
 import type { QuickLog } from '../types/quick-log';
@@ -52,14 +52,18 @@ function Section({ section, picks, onChange }: { section: QuickLogSection; picks
 export default function QuickLogPage() {
   const { readOnly } = useView();
   const settings = useSettings();
-  const { sessions } = useLiveSession();
+  const { sorted: sessions, yearOf, currentYear } = useSessionYears();
   const { open, pending, error, loading, add, close } = useQuickLogs();
   const [direction, setDirection] = useState<TradeDirection | null>(null);
   const [picks, setPicks] = useState<QuickLogPicks>({});
   const [locked, setLocked] = useState<QuickLog | null>(null);
 
   const sections = useMemo(() => quickLogSections(settings), [settings]);
-  const latestSession = useMemo(() => [...sessions].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0], [sessions]);
+  // A session made ahead for next year isn't the one being traded yet
+  const latestSession = useMemo(
+    () => sessions.filter(s => yearOf(s.id) <= currentYear).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0],
+    [sessions, yearOf, currentYear],
+  );
 
   if (readOnly) return <Navigate to="/" replace />;
   // The built-in lists show until yours load, and those must never be picked from

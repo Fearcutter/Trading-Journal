@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, ReferenceLine } from 'recharts';
 import { useLiveSession } from '../context/LiveSessionContext';
 import { useTrades } from '../context/TradeContext';
+import { useSessionYears } from '../hooks/useSessionYears';
 import { useApexAccounts } from '../context/ApexAccountContext';
 import { useSettings } from '../context/SettingsContext';
 import { computeCurrentCycle, checkEligibility } from '../utils/apex-payout';
@@ -69,6 +70,7 @@ export default function LiveTradingSessionPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const { readOnly } = useView();
   const { sessions: liveSessions, getSession, updateSession, loading } = useLiveSession();
+  const { yearOf } = useSessionYears();
   const { trades, allTrades, addTrade } = useTrades();
   const { accounts } = useApexAccounts();
 
@@ -190,7 +192,7 @@ export default function LiveTradingSessionPage() {
       {/* Header */}
       <div>
         <Link to="/live-trading" className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-slate-200 transition-colors mb-3">
-          <ArrowLeft size={16} /> Live Trading
+          <ArrowLeft size={16} /> Live Trading · {yearOf(session.id)}
         </Link>
         <div className="flex items-center gap-3">
           <span className={`w-3 h-3 rounded-full ${SESSION_DOT_COLORS[session.color] || 'bg-blue-500'}`} />

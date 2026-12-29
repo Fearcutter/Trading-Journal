@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { useView } from '../context/ViewContext';
 import { Link, useNavigate } from 'react-router-dom';
-import { TrendingUp, Trash2, Plus, X, FolderInput } from 'lucide-react';
+import { ChevronRight, Folder, TrendingUp, Trash2, Plus, X, FolderInput } from 'lucide-react';
 import { useLiveSession } from '../context/LiveSessionContext';
 import { useBacktest } from '../context/BacktestContext';
 import { useTrades } from '../context/TradeContext';
@@ -12,6 +12,9 @@ import Select from '../components/ui/Select';
 import EmptyState from '../components/ui/EmptyState';
 import CoachShareToggle from '../components/ui/CoachShareToggle';
 import { formatPercent } from '../utils/formatters';
+import type { LiveSession } from '../types/live-session';
+import { useLocalStorage } from '../hooks/useLocalStorage';
+import { useSessionYears } from '../hooks/useSessionYears';
 import { usePLFormatter, getTradeValue } from '../hooks/usePLFormatter';
 
 const COLOR_OPTIONS = [
@@ -45,6 +48,9 @@ export default function LiveTradingPage() {
   const [description, setDescription] = useState('');
   const [instrument, setInstrument] = useState('');
   const [color, setColor] = useState('blue');
+  const { folders: yearFolders, currentYear, yearOf, yearChoices } = useSessionYears();
+  const [year, setYear] = useState(currentYear);
+  const [openYears, setOpenYears] = useLocalStorage<Record<string, boolean>>('live-trading-open-years', {});
   const [showMigrateForm, setShowMigrateForm] = useState(false);
   const [migrateName, setMigrateName] = useState('March');
   const [migrateColor, setMigrateColor] = useState('blue');
@@ -80,7 +86,8 @@ export default function LiveTradingPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    addSession(name.trim(), description.trim(), instrument || undefined, color);
+    addSession(name.trim(), description.trim(), instrument || undefined, color, year);
+    setYearOpen(year, true);
     setName('');
     setDescription('');
     setInstrument('');
@@ -109,6 +116,71 @@ export default function LiveTradingPage() {
     ...settings.instruments.map(i => ({ value: i.symbol, label: `${i.symbol} - ${i.name}` })),
   ];
 
+  // Open until you close it: this year, any later one, and the newest year with sessions
+  const newestYear = yearFolders.find(f => f.sessions.length > 0)?.year ?? currentYear;
+  const isOpen = (y: number) => openYears[y] ?? y >= Math.min(currentYear, newestYear);
+  const setYearOpen = (y: number, open: boolean) => setOpenYears(prev => ({ ...prev, [y]: open }));
+
+  const moveToYear = (id: string, y: number) => {
+    updateSession(id, { year: y });
+    setYearOpen(y, true);
+  };
+
+  const yearTotal = (list: LiveSession[]) => list.reduce((sum, s) => {
+    const st = sessionStats[s.id];
+    return st ? { count: sum.count + st.count, wins: sum.wins + st.wins, totalPL: sum.totalPL + st.totalPL } : sum;
+  }, { count: 0, wins: 0, totalPL: 0 });
+
+  const sessionCard = (session: LiveSession) => {
+    const stats = sessionStats[session.id] || { count: 0, wins: 0, totalPL: 0 };
+    const winRate = stats.count > 0 ? (stats.wins / stats.count) * 100 : 0;
+    return (
+      <Link
+        key={session.id}
+        to={`/live-trading/${session.id}`}
+        className="relative bg-slate-800 border border-slate-700 rounded-xl p-4 hover:border-slate-600 transition-colors group"
+      >
+        {!readOnly && (
+          <button
+            onClick={e => { e.preventDefault(); e.stopPropagation(); handleDelete(session.id, session.name); }}
+            className="absolute top-3 right-3 p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-slate-700 opacity-0 group-hover:opacity-100 transition-opacity"
+          >
+            <Trash2 size={14} />
+          </button>
+        )}
+        <div className="flex items-center gap-2 mb-2">
+          <span className={`w-2.5 h-2.5 rounded-full ${SESSION_DOT_COLORS[session.color] || 'bg-blue-500'}`} />
+          <h3 className="font-bold text-slate-50 truncate">{session.name}</h3>
+        </div>
+        {session.description && (
+          <p className="text-sm text-slate-400 truncate mb-3">{session.description}</p>
+        )}
+        <div className="flex items-center gap-4 text-xs text-slate-400">
+          <span>{stats.count} trade{stats.count !== 1 ? 's' : ''}</span>
+          <span>{formatPercent(winRate)} win</span>
+          <span className={stats.totalPL > 0 ? 'text-emerald-400' : stats.totalPL < 0 ? 'text-rose-400' : ''}>
+            {pl.formatPLValue(stats.totalPL)}
+          </span>
+        </div>
+        {!readOnly && (
+          <div className="mt-3 flex items-center gap-2 flex-wrap">
+            <CoachShareToggle hidden={!!session.hiddenFromCoach} onChange={hidden => updateSession(session.id, { hiddenFromCoach: hidden })} />
+            <select
+              value={yearOf(session.id)}
+              onClick={e => { e.preventDefault(); e.stopPropagation(); }}
+              onChange={e => moveToYear(session.id, Number(e.target.value))}
+              aria-label={`Year for ${session.name}`}
+              title="Move to another year"
+              className="px-2 py-1 bg-slate-900 border border-slate-600 rounded-md text-xs text-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              {yearChoices.map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </div>
+        )}
+      </Link>
+    );
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -117,7 +189,7 @@ export default function LiveTradingPage() {
           <h1 className="text-xl font-bold text-slate-50">Live Trading</h1>
         </div>
         {!readOnly && (
-          <Button size="sm" onClick={() => setShowForm(!showForm)}>
+          <Button size="sm" onClick={() => { setYear(currentYear); setShowForm(!showForm); }}>
             {showForm ? <><X size={14} /> Cancel</> : <><Plus size={14} /> New Session</>}
           </Button>
         )}
@@ -125,8 +197,9 @@ export default function LiveTradingPage() {
 
       {showForm && (
         <form onSubmit={handleSubmit} className="bg-slate-800 border border-slate-700 rounded-xl p-4 space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <Input label="Session Name" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. April 2025 NQ" required />
+          <div className="grid grid-cols-3 gap-4">
+            <Input autoFocus label="Session Name" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. January NQ" required />
+            <Select label="Year" value={String(year)} onValueChange={v => setYear(Number(v))} options={yearChoices.map(y => ({ value: String(y), label: String(y) }))} />
             <Select label="Instrument (optional)" value={instrument} onValueChange={setInstrument} options={instrumentOptions} />
           </div>
           <div className="space-y-1">
@@ -165,44 +238,49 @@ export default function LiveTradingPage() {
           description="Create a session to start organizing your live trades."
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {sessions.map(session => {
-            const stats = sessionStats[session.id] || { count: 0, wins: 0, totalPL: 0 };
-            const winRate = stats.count > 0 ? (stats.wins / stats.count) * 100 : 0;
+        <div className="space-y-3">
+          {yearFolders.map(folder => {
+            const open = isOpen(folder.year);
+            const total = yearTotal(folder.sessions);
             return (
-              <Link
-                key={session.id}
-                to={`/live-trading/${session.id}`}
-                className="relative bg-slate-800 border border-slate-700 rounded-xl p-4 hover:border-slate-600 transition-colors group"
-              >
-                {!readOnly && (
+              <section key={folder.year} className="border border-slate-700 rounded-xl bg-slate-800/40">
+                <div className="flex items-center gap-2 pr-3">
                   <button
-                    onClick={e => { e.preventDefault(); e.stopPropagation(); handleDelete(session.id, session.name); }}
-                    className="absolute top-3 right-3 p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-slate-700 opacity-0 group-hover:opacity-100 transition-opacity"
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setYearOpen(folder.year, !open)}
+                    className="flex-1 flex items-center gap-3 flex-wrap p-4 text-left rounded-xl hover:bg-slate-800 transition-colors"
                   >
-                    <Trash2 size={14} />
+                    <ChevronRight size={16} className={`text-slate-500 transition-transform ${open ? 'rotate-90' : ''}`} />
+                    <Folder size={18} className="text-blue-400" />
+                    <h2 className="font-bold text-slate-50">{folder.year}</h2>
+                    <span className="flex items-center gap-4 text-xs text-slate-400">
+                      <span>{folder.sessions.length} session{folder.sessions.length !== 1 ? 's' : ''}</span>
+                      {total.count > 0 && (
+                        <>
+                          <span>{total.count} trade{total.count !== 1 ? 's' : ''}</span>
+                          <span>{formatPercent((total.wins / total.count) * 100)} win</span>
+                          <span className={total.totalPL > 0 ? 'text-emerald-400' : total.totalPL < 0 ? 'text-rose-400' : ''}>
+                            {pl.formatPLValue(total.totalPL)}
+                          </span>
+                        </>
+                      )}
+                    </span>
                   </button>
-                )}
-                <div className="flex items-center gap-2 mb-2">
-                  <span className={`w-2.5 h-2.5 rounded-full ${SESSION_DOT_COLORS[session.color] || 'bg-blue-500'}`} />
-                  <h3 className="font-bold text-slate-50 truncate">{session.name}</h3>
+                  {!readOnly && (
+                    <Button size="sm" variant="ghost" onClick={() => { setYear(folder.year); setShowForm(true); }} aria-label={`New session in ${folder.year}`}>
+                      <Plus size={14} />
+                    </Button>
+                  )}
                 </div>
-                {session.description && (
-                  <p className="text-sm text-slate-400 truncate mb-3">{session.description}</p>
-                )}
-                <div className="flex items-center gap-4 text-xs text-slate-400">
-                  <span>{stats.count} trade{stats.count !== 1 ? 's' : ''}</span>
-                  <span>{formatPercent(winRate)} win</span>
-                  <span className={stats.totalPL > 0 ? 'text-emerald-400' : stats.totalPL < 0 ? 'text-rose-400' : ''}>
-                    {pl.formatPLValue(stats.totalPL)}
-                  </span>
-                </div>
-                {!readOnly && (
-                  <div className="mt-3">
-                    <CoachShareToggle hidden={!!session.hiddenFromCoach} onChange={hidden => updateSession(session.id, { hiddenFromCoach: hidden })} />
+                {open && (folder.sessions.length > 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-4 pt-0">
+                    {folder.sessions.map(sessionCard)}
                   </div>
-                )}
-              </Link>
+                ) : (
+                  <p className="px-4 pb-4 text-sm text-slate-500">No sessions in {folder.year} yet.</p>
+                ))}
+              </section>
             );
           })}
         </div>

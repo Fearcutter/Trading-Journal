@@ -6,7 +6,7 @@ import { useSupabaseList } from '../hooks/useSupabaseList';
 interface LiveSessionContextValue {
   sessions: LiveSession[];
   loading: boolean;
-  addSession: (name: string, description: string, instrument: string | undefined, color: string) => LiveSession;
+  addSession: (name: string, description: string, instrument: string | undefined, color: string, year?: number) => LiveSession;
   updateSession: (id: string, updates: Partial<LiveSession>) => void;
   deleteSession: (id: string) => void;
   getSession: (id: string) => LiveSession | undefined;
@@ -17,7 +17,7 @@ const LiveSessionContext = createContext<LiveSessionContextValue | null>(null);
 export function LiveSessionProvider({ children }: { children: ReactNode }) {
   const [sessions, setSessions, loading] = useSupabaseList<LiveSession>('live_trading_sessions');
 
-  const addSession = useCallback((name: string, description: string, instrument: string | undefined, color: string): LiveSession => {
+  const addSession = useCallback((name: string, description: string, instrument: string | undefined, color: string, year?: number): LiveSession => {
     const now = new Date().toISOString();
     const session: LiveSession = {
       id: uuidv4(),
@@ -25,6 +25,7 @@ export function LiveSessionProvider({ children }: { children: ReactNode }) {
       description,
       instrument,
       color,
+      year,
       createdAt: now,
       updatedAt: now,
     };

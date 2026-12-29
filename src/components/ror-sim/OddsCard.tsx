@@ -5,7 +5,7 @@ import Button from '../ui/Button';
 import MultiSelect from '../ui/MultiSelect';
 import { Field, Num, Pct, Toggle, fieldCls } from './fields';
 import { useTrades } from '../../context/TradeContext';
-import { useLiveSession } from '../../context/LiveSessionContext';
+import { useSessionYears } from '../../hooks/useSessionYears';
 import { useBacktest } from '../../context/BacktestContext';
 import { useSettings } from '../../context/SettingsContext';
 import { netPL } from '../../utils/pl-helpers';
@@ -18,7 +18,7 @@ const STANDALONE = '__standalone__';
 /** Your win rate and costs: typed in, or read from picked journal sessions and then overridden. */
 export default function OddsCard({ odds, onChange, evalRisk }: { odds: Odds; onChange: (o: Odds) => void; evalRisk: number }) {
   const { trades } = useTrades();
-  const { sessions: live } = useLiveSession();
+  const { sorted: live, labelOf } = useSessionYears();
   const { sessions: bt, folders } = useBacktest();
   const { instruments } = useSettings();
   const [picked, setPicked] = useState<string[]>([]);
@@ -26,12 +26,12 @@ export default function OddsCard({ odds, onChange, evalRisk }: { odds: Odds; onC
 
   const options = useMemo(() => [
     ...(trades.some(t => !t.sessionId) ? [{ value: STANDALONE, label: 'Live trades not in a session', sublabel: 'Live' }] : []),
-    ...live.map(s => ({ value: s.id, label: s.name, sublabel: 'Live' })),
+    ...live.map(s => ({ value: s.id, label: labelOf(s), sublabel: 'Live' })),
     ...bt.map(s => {
       const folder = s.folderId ? folders.find(f => f.id === s.folderId) : undefined;
       return { value: s.id, label: s.name, sublabel: folder ? `Backtest · ${folder.name}` : 'Backtest' };
     }),
-  ], [trades, live, bt, folders]);
+  ], [trades, live, labelOf, bt, folders]);
 
   const journal = useMemo(() => {
     if (!picked.length) return null;
